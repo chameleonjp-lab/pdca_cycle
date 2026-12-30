@@ -624,18 +624,24 @@ function start3D() {
   const hsl = c => { const n = parseInt(c.slice(1), 16), r = (n >> 16) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255, a = Math.max(r, g, b), z = Math.min(r, g, b), d = a - z, l = (a + z) / 2; const h = !d ? 0 : a === r ? ((g - b) / d + 6) % 6 : a === g ? (b - r) / d + 2 : (r - g) / d + 4; return [h * 60, d ? d / (1 - Math.abs(2 * l - 1)) * 100 : 0, l * 100].map(Math.round); };
   const hex = (h, s, l) => { s /= 100; l /= 100; const f = n => { const k = (n + h / 30) % 12; return Math.round(255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); }; return '#' + f(0) + f(8) + f(4); };
   let openId = null, mix = [0, 0, 0];
+  // 色えらびの部品（ショップと動画の両方で使う）。見本24色、つまみ3本、元の色
+  const pal = (id, mix) => `<div class="sw">${SW.map(x => `<button data-c="${x}" style="background:${x}" aria-label="色 ${x}"></button>`).join('')}</div>${[['色合い', 360], ['あざやかさ', 100], ['明るさ', 100]].map(([t, x], i) => `<label>${t}<input id="${id}-${i}" type="range" min="0" max="${x}" value="${mix[i]}"></label>`).join('')}<button class="rs">元の色に戻す</button>`;
+  function shade(box, c, [h, s, l]) { // 選んでいる色を、見本とつまみに映す
+    box.querySelectorAll('.sw button').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === c));
+    const g = [`linear-gradient(90deg,${[0, 60, 120, 180, 240, 300, 360].map(x => `hsl(${x} 90% 55%)`)})`, `linear-gradient(90deg,hsl(${h} 0% ${l}%),hsl(${h} 100% ${l}%))`, `linear-gradient(90deg,#000,hsl(${h} ${s}% 50%),#fff)`];
+    box.querySelectorAll('input').forEach((e, i) => e.style.setProperty('--t', g[i]));
+  }
   function shop() {
     const m = Bank.left(); $('mn').textContent = yen(m);
     $('items').innerHTML = ITEMS.map(([id, name]) => {
       const own = Bank.has(id), c = Bank.col(id), on = own && openId === id;
       return `<li data-id="${id}"><div class="it"><i style="background:${c}"></i><span>${name}</span><button id="b-${id}" ${own ? `aria-expanded="${on}"` : m < PRICE ? 'disabled' : ''}>${own ? on ? '閉じる' : '色を変える' : m < PRICE ? `あと${yen(PRICE - m)}万円` : `${yen(PRICE)}万円で買う`}</button></div>` +
-        (on ? `<div class="pal"><div class="sw">${SW.map(x => `<button data-c="${x}" style="background:${x}" aria-label="色 ${x}"></button>`).join('')}</div>${[['色合い', 360], ['あざやかさ', 100], ['明るさ', 100]].map(([t, x], i) => `<label>${t}<input id="h-${i}" type="range" min="0" max="${x}" value="${mix[i]}"></label>`).join('')}<button class="rs">元の色に戻す</button></div>` : '') + '</li>';
+        (on ? `<div class="pal">${pal('h', mix)}</div>` : '') + '</li>';
     }).join(''); tone();
   }
-  function tone() { // 選んでいる色を、丸・見本・つまみに映す
-    if (!openId) return; const li = $('items').querySelector(`[data-id="${openId}"]`), c = Bank.col(openId), [h, s, l] = mix; if (!li || !li.querySelector('.pal')) return;
-    li.querySelector('i').style.background = c; li.querySelectorAll('.sw button').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === c));
-    [`linear-gradient(90deg,${[0, 60, 120, 180, 240, 300, 360].map(x => `hsl(${x} 90% 55%)`)})`, `linear-gradient(90deg,hsl(${h} 0% ${l}%),hsl(${h} 100% ${l}%))`, `linear-gradient(90deg,#000,hsl(${h} ${s}% 50%),#fff)`].forEach((t, i) => $('h-' + i).style.setProperty('--t', t));
+  function tone() {
+    if (!openId) return; const li = $('items').querySelector(`[data-id="${openId}"]`), c = Bank.col(openId); if (!li || !li.querySelector('.pal')) return;
+    li.querySelector('i').style.background = c; shade(li, c, mix);
   }
   function choose(c) { mix = hsl(c); Bank.set(openId, c); mix.forEach((v, i) => $('h-' + i).value = v); tone(); }
   $('items').onclick = e => {
@@ -652,9 +658,31 @@ function start3D() {
   Bank.onpaint(() => { paint(); if (document.body.classList.contains('shop')) $('mn').textContent = yen(Bank.left()); });
 
   /* ----- 動画をつくる ----- */
-  let filming = false, job = 0, film = null, shape = 'wide', fuchi = 'white', saver = null, busy = false;
+  let filming = false, job = 0, film = null, shape = 'wide', saver = null, busy = false;
   const say = t => { $('mt').innerHTML = phrase(t); };
-  const colors = () => ({ word: CH.map((_, i) => Bank.col('f' + i)), shade: CH.map((_, i) => Bank.col('s' + i)), side: CH.map((_, i) => Bank.has('e' + i) ? Bank.col('e' + i) : ''), course: Bank.col('course'), rimB: Bank.col('rimB'), rimW: Bank.col('rimW'), edge: fuchi, text });
+  const colors = () => ({ word: inks.f, shade: CH.map((_, i) => Bank.col('s' + i)), side: inks.e, course: Bank.col('course'), rimB: Bank.col('rimB'), rimW: Bank.col('rimW'), edge: inks.r, text });
+  // 動画の文字・側面・ふちの色。ショップとは別に持ち、買わなくても変えられる。側面の '' は「影と同じ色」
+  const T0 = { f: '#080808', e: '', r: '#ffffff' }, inks = {}; let tw = -1, tk = 'f', tmix = [0, 0, 0], soon = 0;
+  try {
+    const d = JSON.parse(localStorage.getItem('pdca-movie')) || {}, r0 = localStorage.getItem('pdca-edge') === 'black' ? '#080808' : T0.r;
+    for (const k in T0) inks[k] = CH.map((_, i) => { const c = d[k] && d[k][i]; return /^#[0-9a-f]{6}$/i.test(c) || c === '' && k === 'e' ? c : k === 'r' ? r0 : T0[k]; });
+  } catch (e) { for (const k in T0) inks[k] = CH.map(() => T0[k]); }
+  const tcol = k => { const i = Math.max(0, tw); return inks[k][i] || Bank.col('s' + i); };
+  function dye(c) { // 選んだ文字（全部なら4つとも）の色を変えて、見本を描き直す
+    CH.forEach((_, i) => { if (tw < 0 || tw === i) inks[tk][i] = c; }); try { localStorage.setItem('pdca-movie', JSON.stringify(inks)); } catch (e) {}
+    tshow(); if (!soon) soon = requestAnimationFrame(() => { soon = 0; if (filming && !busy && !film) Movie.still($('mcv'), shape, colors()); });
+  }
+  function tshow() {
+    [...$('tw').children].forEach(b => b.setAttribute('aria-pressed', +b.dataset.w === tw));
+    [...$('tk').children].forEach(b => { b.setAttribute('aria-pressed', b.dataset.k === tk); b.querySelector('i').style.background = tcol(b.dataset.k); });
+    shade($('tc'), tcol(tk), tmix);
+  }
+  function tset() { tmix = hsl(tcol(tk)); tmix.forEach((v, i) => $('t-' + i).value = v); tshow(); }
+  $('tc').innerHTML = pal('t', tmix);
+  $('tw').onclick = e => { const b = e.target.closest('button'); if (b) { tw = +b.dataset.w; tset(); } };
+  $('tk').onclick = e => { const b = e.target.closest('button'); if (b) { tk = b.dataset.k; tset(); } };
+  $('tc').onclick = e => { const b = e.target.closest('button'); if (b) { dye(b.dataset.c || T0[tk]); tset(); } };
+  $('tc').oninput = e => { tmix[+e.target.id.slice(2)] = +e.target.value; dye(hex(...tmix)); };
   // 使い終わったら、動画・絵・音を全部手放して軽くする（貯金と買った色は消さない）
   function purge() {
     job++; const v = $('mvd'), c = $('mcv'); v.pause(); v.removeAttribute('src'); v.removeAttribute('poster'); v.load(); v.hidden = true;
@@ -663,7 +691,7 @@ function start3D() {
   function stand(text) { // 作る前の画面
     $('after').hidden = true; $('mk').hidden = $('shape').hidden = false; $('mk').disabled = false; $('mb').style.transform = ''; $('mcv').hidden = false;
     if (!window.Movie || !Movie.kind()) { $('mk').disabled = true; return say(window.Movie ? 'この端末のブラウザーでは動画を作れません。' : '動画の部品を読み込めませんでした。ページを開き直してください。'); }
-    Movie.still($('mcv'), shape, colors()); say(text || '約11秒の動画を作ります。ショップの色がそのまま使われます。');
+    Movie.still($('mcv'), shape, colors()); say(text || '約11秒の動画を作ります。');
   }
   async function make() {
     if (busy) return; const A = window.AudioContext || window.webkitAudioContext, ac = new A(), me = ++job; busy = true; // 音は、押した瞬間に用意しないと鳴らない
@@ -710,15 +738,13 @@ function start3D() {
     CH.forEach((_, i) => { const e = $('w-' + i); if (typeof kept[i] === 'string') e.value = kept[i]; if (e.selectedIndex < 0) e.selectedIndex = 0; text[i] = big(e.value); });
   }
   $('wl').onchange = () => { CH.forEach((_, i) => { text[i] = big($('w-' + i).value); }); try { localStorage.setItem('pdca-words', JSON.stringify(CH.map((_, i) => $('w-' + i).value))); } catch (e) {} stand(); };
-  const pick = on => $('mv').classList.toggle('pick', on);
-  $('nx').onclick = () => pick(false);
-  $('mvBack').onclick = () => { purge(); stand(); pick(true); };
-  $('toMovie').onclick = () => { filming = true; Snd.tidy(); choose4(); pick(true); $('mv').hidden = false; stand(); document.fonts?.load(`400 90px "Dela Gothic One"`, 'PlanDoCheckActionPDCA').then(() => { if (filming && !busy && !film) stand(); }, () => {}); };
+  let step = 1; // 1：単語、2：色、3：作る
+  const go = n => { step = n; $('mv').dataset.step = n; $('mvBack').textContent = n === 2 ? '単語を選ぶ' : '色を決める'; if (n === 2) { tset(); $('tp').scrollTop = 0; } };
+  $('nx').onclick = () => go(2); $('nx2').onclick = () => go(3);
+  $('mvBack').onclick = () => { if (step === 3) { purge(); stand(); } go(step - 1); };
+  $('toMovie').onclick = () => { filming = true; Snd.tidy(); choose4(); go(1); $('mv').hidden = false; stand(); document.fonts?.load(`400 90px "Dela Gothic One"`, 'PlanDoCheckActionPDCA').then(() => { if (filming && !busy && !film) stand(); }, () => {}); };
   $('mvHome').onclick = () => { purge(); filming = false; $('mv').hidden = true; };
   $('shape').onclick = e => { const b = e.target.closest('button'); if (!b) return; shape = b.id.slice(2); [...$('shape').children].forEach(x => x.setAttribute('aria-pressed', x === b)); stand(); };
-  const setEdge = x => { fuchi = x; ['white', 'black'].forEach(k => $('e-' + k).setAttribute('aria-pressed', k === x)); }; // 選んだふちは、次に開いたときも残す
-  try { fuchi = localStorage.getItem('pdca-edge') === 'black' ? 'black' : 'white'; } catch (e) {} setEdge(fuchi);
-  $('edge').onclick = e => { const b = e.target.closest('button'); if (!b) return; setEdge(b.id.slice(2)); try { localStorage.setItem('pdca-edge', fuchi); } catch (e) {} stand(); };
   $('mk').onclick = make; $('sv2').onclick = keep; $('rm').onclick = () => { purge(); stand(); };
   if (window.claude && window.claude.use) window.claude.use('downloads').then(d => { saver = d; }, () => {});
   Bank.cloud().catch(e => console.warn('save', e));

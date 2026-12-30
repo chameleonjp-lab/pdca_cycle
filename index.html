@@ -46,9 +46,15 @@
   <div id="box"><canvas id="mcv" role="img" aria-label="動画の画面"></canvas><video id="mvd" controls playsinline hidden></video></div>
   <div id="pk">
     <div id="wl"></div>
-    <p id="el">文字の縁の色</p>
-    <div class="row" id="edge" role="group" aria-label="文字のふち"><button id="e-white">白ぶち</button><button id="e-black">黒ぶち</button></div>
     <button id="nx">次へ</button>
+  </div>
+  <div id="tint">
+    <div id="tp">
+      <div class="seg" id="tw" role="group" aria-label="色を変える文字"><button data-w="-1">全部</button><button data-w="0">P</button><button data-w="1">D</button><button data-w="2">C</button><button data-w="3">A</button></div>
+      <div class="seg" id="tk" role="group" aria-label="色を変える場所"><button data-k="f"><i></i>文字</button><button data-k="e"><i></i>側面</button><button data-k="r"><i></i>フチ</button></div>
+      <div class="pal" id="tc"></div>
+    </div>
+    <button id="nx2">次へ</button>
   </div>
   <div id="mc">
     <p id="mt" role="status"></p>
