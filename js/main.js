@@ -14,8 +14,8 @@ const Bank = (() => {
   const KEY = 'pdca-save', d = { earn: 0, own: {} }; let paint = () => {}, doc = null, timer = 0, busy = false, again = false;
   function merge(x) {
     if (!x || typeof x !== 'object') return;
-    if (Number.isFinite(x.earn) && x.earn > d.earn) d.earn = Math.floor(x.earn);
-    for (const [id] of ITEMS) { const o = x.own && x.own[id]; if (o && /^#[0-9a-f]{6}$/i.test(o.c) && Number.isFinite(o.t) && (!d.own[id] || o.t > d.own[id].t)) d.own[id] = { c: o.c, t: o.t }; }
+    if (Number.isSafeInteger(x.earn) && x.earn > d.earn) d.earn = Math.floor(x.earn);
+    for (const [id] of ITEMS) { const o = x.own && x.own[id]; if (o && typeof o.c === 'string' && /^#[0-9a-f]{6}$/i.test(o.c) && Number.isFinite(o.t) && (!d.own[id] || o.t > d.own[id].t)) d.own[id] = { c: o.c, t: o.t }; }
   }
   try { merge(JSON.parse(localStorage.getItem(KEY))); } catch (e) {}
   const plain = () => JSON.parse(JSON.stringify(d));
@@ -43,9 +43,22 @@ const Bank = (() => {
 })();
 /* ----- 途中の記録 -----
    端末がページを読み直しても続きから遊べるように、滑っている間は1秒ごとに今の状態を控える */
+function validRun(s) {
+  if (!s || s.ver !== 5 || !Array.isArray(s.rs) || !s.rs.length || s.rs.length > 4 ||
+      s.next !== s.rs.length || typeof s.over !== 'boolean' ||
+      ![s.sales, s.lost, s.banked ?? 0].every(n => Number.isSafeInteger(n) && n >= 0) ||
+      (s.banked ?? 0) > s.sales || !s.touch || !s.flip ||
+      typeof s.touch !== 'object' || typeof s.flip !== 'object') return false;
+  if (Object.keys(s.flip).some(k => !['1>0','2>0','2>1','3>0','3>1','3>2'].includes(k))) return false;
+  return s.rs.every((o,i) => o && o.c === i && ['stop','run','gone'].includes(o.st) &&
+    [o.th,o.home,o.ph,o.wp,o.w].every(Number.isFinite) && Math.abs(o.ph) <= Core.LOUT &&
+    Math.abs(o.w) <= 10 && Math.abs(o.wp) <= 30 && [-1,1].includes(o.dir) &&
+    [o.give,o.take,o.laps].every(n => Number.isSafeInteger(n) && n >= 0));
+}
 const Run = {
   save() { try { S.rs.length && !S.over ? sessionStorage.setItem('pdca-run', JSON.stringify({ t: Date.now(), S })) : sessionStorage.removeItem('pdca-run'); } catch (e) {} },
-  load() { try { const d = JSON.parse(sessionStorage.getItem('pdca-run')); return d && d.S && d.S.ver === 5 && Date.now() - d.t < 18e5 ? d.S : null; } catch (e) { return null; } }
+  load() { try { const d = JSON.parse(sessionStorage.getItem('pdca-run')); if (d && validRun(d.S) && !d.S.over && Date.now() - d.t < 18e5) return d.S;
+      sessionStorage.removeItem('pdca-run'); return null; } catch (e) { return null; } }
 };
 addEventListener('pagehide', () => { Bank.deposit(true); Run.save(); });
 
@@ -53,19 +66,25 @@ addEventListener('pagehide', () => { Bank.deposit(true); Run.save(); });
 const VS = [['nemoF', 'v1'], ['kurono', 'v2'], ['nemoM', 'v3']];
 const Snd = (() => {
   let ac, out, bus, noise, src = null, gains = [], on = true, seen = 0, seenAt = 0, stuck = false, who = 'nemoF';
-  try { const w = localStorage.getItem('pdca-voice'); if (VOICE[w]) who = w; } catch (e) {}
+  try { const w = localStorage.getItem('pdca-voice'); if (VS.some(v => v[0] === w)) who = w; } catch (e) {}
   const parts = [], said = {};
   // 読み上げと曲は、最初の操作より前に用意しておく（遊び始めのもたつきを防ぐ）
-  async function prepare() {
+  const supported = !!(Tune.OAC && (window.AudioContext || window.webkitAudioContext));
+  async function prepare(report) {
+    if (!supported) { on = false; report(1); return; }
+    let completed = 0;
+    const advance = () => report(++completed / (VS.length * CH.length + 4));
     const o = new Tune.OAC(1, 1, Tune.SR);
     for (const [w] of VS) for (const k of CH) {
       const b = atob(VOICE[w][k]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
       await new Promise(ok => { const p = o.decodeAudioData(u.buffer, x => { said[w + k] = x; ok(); }, ok); p && p.catch && p.catch(ok); });
+      advance();
     }
-    for (let n = 0; n < 4; n++) { const y = await Tune.part(n), b = o.createBuffer(1, y.length, Tune.SR); b.getChannelData(0).set(y); parts[n] = b; await new Promise(r => setTimeout(r, 30)); }
+    for (let n = 0; n < 4; n++) { const y = await Tune.part(n), b = o.createBuffer(1, y.length, Tune.SR); b.getChannelData(0).set(y); parts[n] = b; advance(); await new Promise(r => setTimeout(r, 0)); }
   }
-  prepare().catch(e => console.error(e));
+
   function wake() {
+    if (!supported || document.body.classList.contains('booting')) return;
     try {
       if (ac && stuck) { ac.close().catch(() => {}); ac = null; src = null; stuck = false; } // 端末側で止められたまま戻らないときは作り直す
       if (!ac) {
@@ -153,9 +172,9 @@ const Snd = (() => {
   }
   // 音を出す設定なのに、音の時計が止まったまま戻らないとき true。直せない端末もあるので、知らせるのは1ゲームに2回まで
   let told = 0;
-  function lost() { if (!on || told > 1 || document.hidden || !(stuck || !ac && Tune.OAC)) return false; told++; return true; }
+  function lost() { if (!supported || !on || told > 1 || document.hidden || !(stuck || !ac && Tune.OAC)) return false; told++; return true; }
   return {
-    lost, fresh() { told = 0; }, wake, say, gripe, shut, crash, play, stop,
+    prepare, supported, lost, fresh() { told = 0; }, wake, say, gripe, shut, crash, play, stop,
     cash() { ding([95, 100], .07, 'square', .07, .1); },
     chime() { ding([84, 91], .1, 'triangle', .16, .28); },
     finish() { stop(); ding([72, 76, 79, 84, 88], .09, 'square', .13, .08); },
@@ -227,15 +246,15 @@ function result() {
   $('retry').focus({ preventScroll: true });
 }
 
-function start3D() {
+function create3DView(canvas, context) {
   const T = THREE, { R, r, LIN, LOUT, TAU } = Core;
-  const ren = new T.WebGLRenderer({ antialias: true, alpha: true });
+  const ren = new T.WebGLRenderer({ canvas, context, antialias: true, alpha: true });
   ren.outputEncoding = T.sRGBEncoding;
   ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFSoftShadowMap;
   let pr = Math.min(devicePixelRatio || 1, 2), slow = 0; ren.setPixelRatio(pr);
   ren.domElement.setAttribute('role', 'img');
   ren.domElement.setAttribute('aria-label', document.title);
-  stage.prepend(ren.domElement);
+
   const sc = new T.Scene(), cam = new T.PerspectiveCamera(32, 1, 1, 200);
   sc.add(new T.HemisphereLight(0xffffff, 0x444444, .4));
   const sun = new T.DirectionalLight(0xffffff, .62);
@@ -437,7 +456,12 @@ function start3D() {
       b.v.set(Math.cos(o.th) * v * .45 + rnd(6), 2 + Math.random() * 5, -Math.sin(o.th) * v * .45 + rnd(6)); b.a = Math.random() * 6; b.life = 1.3;
     }
   }
+  let hadParticles = false;
   function moveBits(dt) {
+    const active = B.some(b => b.life > 0);
+    bits.visible = active;
+    if (!active && !hadParticles) return;
+    hadParticles = active;
     B.forEach((b, i) => {
       if (b.life > 0) { b.life -= dt; b.v.y -= 14 * dt; b.p.addScaledVector(b.v, dt); b.a += dt * 7; }
       const k = Math.max(0, Math.min(1, b.life * 2));
@@ -445,40 +469,6 @@ function start3D() {
     });
     bits.instanceMatrix.needsUpdate = true;
   }
-  function pop(text, o, up = 0) {
-    const e = document.createElement('div'), w = stage.clientWidth, h = stage.clientHeight;
-    v1.copy(pt(o.th, o.ph)); v1.y += 2.1; v1.project(cam);
-    e.className = 'pop'; e.textContent = text; e.setAttribute('aria-hidden', 'true'); stage.append(e);
-    const x = Math.max(4, Math.min(w - e.offsetWidth - 4, (v1.x + 1) / 2 * w - e.offsetWidth / 2)), y = Math.max(4, (1 - v1.y) / 2 * h - 30 - up);
-    e.animate([{ transform: `translate(${x}px,${y}px) scale(.6)`, opacity: 0 }, { transform: `translate(${x}px,${y}px) scale(1.1)`, opacity: 1, offset: .2 }, { transform: `translate(${x}px,${y - (calm ? 0 : 26)}px)`, opacity: 0 }], { duration: 900, easing: 'ease-out' }).onfinish = () => e.remove();
-  }
-
-  /* 文句の吹き出し：言った文字について動く */
-  const talk = CH.map(() => { const e = document.createElement('div'); e.className = 'say'; e.hidden = true; stage.append(e); return { e, o: null, t: 0, w: 0, h: 0 }; });
-  let turn = 0, later = null;
-  function gripe(o, to) { const k = o.c + '>' + to.c, j = turn++ % 2; speak(o, Lang.ja ? GRIPE[k][j] : msg('g' + k + 'ab'[j]), k + 'ab'[j], false); }
-  function ouch(o, by) { const k = by ? o.c + '>' + by.c : '' + o.c; speak(o, Lang.ja ? OUCH[k] : msg('x' + k), 'x' + k, true); }
-  function speak(o, text, key, broken) {
-    const b = talk[o.c]; b.e.style.transform = ''; b.e.textContent = text; b.e.className = broken ? 'say broken' : 'say'; Snd.gripe(key, o.c); b.e.hidden = false; b.o = o; b.t = 2; b.w = b.e.offsetWidth; b.h = b.e.offsetHeight;
-    talk.forEach(x => x.e.style.zIndex = x === b ? 3 : 2);
-  }
-  function moveTalk(dt) {
-    if (later && (later.t -= dt) <= 0) { const o = later.o; later = null; ouch(o); }
-    const W = stage.clientWidth, H = stage.clientHeight;
-    const done = [];
-    [...talk].sort((a, b) => b.t - a.t).forEach(b => { // 新しい吹き出しを優先し、重なる古いほうを上か下へずらす
-      if (!b.o) return;
-      if ((b.t -= dt) <= 0) { b.o = null; b.e.hidden = true; return; }
-      v1.copy(pt(b.o.th, b.o.ph)); v1.y += 1.9; v1.project(cam);
-      const X = (v1.x + 1) / 2 * W, Y = (1 - v1.y) / 2 * H, x = Math.max(6, Math.min(W - b.w - 6, X - b.w / 2)); let y = Math.max(4, Math.min(H - b.h - 14, Y - b.h - 12));
-      const hitBox = () => done.find(d => x < d.x + d.w + 4 && d.x < x + b.w + 4 && y < d.y + d.h + 12 && d.y < y + b.h + 12);
-      let c = hitBox(); const up = c && c.y - b.h - 13 >= 4; for (let i = 0; c && i < 4; i++) { y = up ? c.y - b.h - 13 : c.y + c.h + 13; c = hitBox(); }
-      done.push({ x, y, w: b.w, h: b.h });
-      b.e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; b.e.style.setProperty('--x', Math.max(16, Math.min(b.w - 20, X - x)).toFixed(0) + 'px');
-    });
-  }
-  const hush = () => { later = null; Snd.shut(); talk.forEach(b => { b.o = null; b.e.hidden = true; }); };
-
   /* カメラ：コース全体がちょうど入る距離に合わせる */
   const probe = []; for (let i = 0; i < 24; i++) { const a = i / 24 * TAU; probe.push(pt(a, LOUT).multiplyScalar(1.02), pt(a, 0).setY(-1.2), pt(a, LOUT).setY(3.2)); }
   let base = new T.Vector3(), even = [];
@@ -499,7 +489,111 @@ function start3D() {
     for (let i = 0; i <= 360; i++) { v1.copy(pt(-i / 360 * TAU, .62)).project(cam); const x = v1.x * w, y = v1.y * h; if (i) even.push([sum += Math.hypot(x - px, y - py), -i / 360 * TAU]); px = x; py = y; }
     even.forEach(e => e[0] /= sum);
   }
-  function evenAt(u) { u = (u % 1 + 1) % 1; let a = 0, b = 360; while (b - a > 1) { const m = a + b >> 1; if (even[m][0] <= u) a = m; else b = m; } const p = even[a], q = even[b]; return p[1] + (q[1] - p[1]) * (u - p[0]) / (q[0] - p[0]); }
+  function evenAt(u) { if (!even.length) return -u * TAU; u = (u % 1 + 1) % 1; let a = 0, b = 360; while (b - a > 1) { const m = a + b >> 1; if (even[m][0] <= u) a = m; else b = m; } const p = even[a], q = even[b]; return p[1] + (q[1] - p[1]) * (u - p[0]) / (q[0] - p[0]); }
+
+  function project(o, height) {
+    v1.copy(pt(o.th, o.ph)); v1.y += height; v1.project(cam);
+    return [(v1.x + 1) * .5 * stage.clientWidth, (1 - v1.y) * .5 * stage.clientHeight];
+  }
+  function draw(poses, dt, shake, raw) {
+    if (raw < 250) {
+      slow = raw > 40 ? slow + 1 : Math.max(0, slow - .5);
+      if (slow > 30 && pr > 1.25) { pr = Math.max(1.25, pr - .5); slow = 0; ren.setPixelRatio(pr); fit(); }
+    }
+    car.forEach((a, k) => {
+      const o = poses[k];
+      a.g.visible = !!o;
+      if (o) place(k, o);
+      else { a.fresh = true; tint.uP.value[k].y = 99; }
+    });
+    moveBits(dt);
+    cam.position.copy(base);
+    if (shake) cam.position.add(v1.set(rnd(shake), rnd(shake), 0));
+    ren.render(sc, cam);
+  }
+  return { canvas, fit, paint, board, project, draw, burst, evenAt,
+    reset() { B.forEach(b => b.life = 0); car.forEach(a => a.fresh = true); },
+    release() { ren.renderLists.dispose(); }, dispose() { ren.dispose(); } };
+}
+
+// 描画だけを入れ替える。記録・入力・音声・物理のループを作り直さない。
+function startGame() {
+  let view;
+  function mount(next, type) {
+    view = next;
+    view.canvas.dataset.view = type;
+    view.canvas.setAttribute('role', 'img');
+    view.canvas.setAttribute('aria-label', document.title);
+    stage.prepend(view.canvas);
+    view.fit(); view.paint(); view.board();
+  }
+  function flat() {
+    if (view?.canvas.dataset.view === '2d') return;
+    view?.canvas.remove();
+    try { view?.dispose?.(); } catch {}
+    mount(createFlatView({ bank: Bank, letters: CH, isHome: () => home, cycles: () => Core.cycles(S) }), '2d');
+  }
+  function setup() {
+    if (!window.THREE) return flat();
+    const canvas = document.createElement('canvas');
+    try {
+      const attrs = { antialias: true, alpha: true };
+      const gl = canvas.getContext('webgl2', attrs) || canvas.getContext('webgl', attrs);
+      if (!gl || gl.isContextLost()) return flat();
+      mount(create3DView(canvas, gl), '3d');
+      canvas.addEventListener('webglcontextlost', () => {
+        if (view.canvas !== canvas) return;
+        cancelInput(); flat(); render(performance.now());
+      }, {once:true});
+    } catch (e) { console.warn('3D unavailable', e); flat(); }
+  }
+  const board = () => view.board(), fit = () => view.fit();
+  function render(t, dt = 0, raw = 0) {
+    const poses = CH.map((_, k) => {
+      if (home) return { th: view.evenAt(t / 7000 - k / 4), ph: .62, dir: -1 };
+      const o = S.rs[k];
+      if (o) return o.st === 'gone' ? null : o;
+      return k === S.next && !lead ? {th:drag,ph:Core.PH0,dir:-1} : null;
+    });
+    try { view.draw(poses, dt, shake, raw); }
+    catch (e) {
+      if (view.canvas.dataset.view === '2d') throw e;
+      console.warn('3D draw unavailable', e);
+      flat(); view.draw(poses, dt, shake, raw);
+    }
+  }
+  function pop(text, o, up = 0) {
+    const e = document.createElement('div'), w = stage.clientWidth, h = stage.clientHeight;
+    const [X,Y] = view.project(o, 2.1);
+    e.className = 'pop'; e.textContent = text; e.setAttribute('aria-hidden', 'true'); stage.append(e);
+    const x = Math.max(4, Math.min(w - e.offsetWidth - 4, X - e.offsetWidth / 2)), y = Math.max(4, Y - 30 - up);
+    e.animate([{ transform: `translate(${x}px,${y}px) scale(.6)`, opacity: 0 }, { transform: `translate(${x}px,${y}px) scale(1.1)`, opacity: 1, offset: .2 }, { transform: `translate(${x}px,${y - (calm ? 0 : 26)}px)`, opacity: 0 }], { duration: 900, easing: 'ease-out' }).onfinish = () => e.remove();
+  }
+
+  /* 文句の吹き出し：言った文字について動く */
+  const talk = CH.map(() => { const e = document.createElement('div'); e.className = 'say'; e.hidden = true; stage.append(e); return { e, o: null, t: 0, w: 0, h: 0 }; });
+  let turn = 0, later = null;
+  function gripe(o, to) { const k = o.c + '>' + to.c, j = turn++ % 2; speak(o, Lang.ja ? GRIPE[k][j] : msg('g' + k + 'ab'[j]), k + 'ab'[j], false); }
+  function ouch(o, by) { const k = by ? o.c + '>' + by.c : '' + o.c; speak(o, Lang.ja ? OUCH[k] : msg('x' + k), 'x' + k, true); }
+  function speak(o, text, key, broken) {
+    const b = talk[o.c]; b.e.style.transform = ''; b.e.textContent = text; b.e.className = broken ? 'say broken' : 'say'; Snd.gripe(key, o.c); b.e.hidden = false; b.o = o; b.t = 2; b.w = b.e.offsetWidth; b.h = b.e.offsetHeight;
+    talk.forEach(x => x.e.style.zIndex = x === b ? 3 : 2);
+  }
+  function moveTalk(dt) {
+    if (later && (later.t -= dt) <= 0) { const o = later.o; later = null; ouch(o); }
+    const W = stage.clientWidth, H = stage.clientHeight;
+    const done = [];
+    [...talk].sort((a, b) => b.t - a.t).forEach(b => { // 新しい吹き出しを優先し、重なる古いほうを上か下へずらす
+      if (!b.o) return;
+      if ((b.t -= dt) <= 0) { b.o = null; b.e.hidden = true; return; }
+      const [X,Y] = view.project(b.o, 1.9), x = Math.max(6, Math.min(W - b.w - 6, X - b.w / 2)); let y = Math.max(4, Math.min(H - b.h - 14, Y - b.h - 12));
+      const hitBox = () => done.find(d => x < d.x + d.w + 4 && d.x < x + b.w + 4 && y < d.y + d.h + 12 && d.y < y + b.h + 12);
+      let c = hitBox(); const up = c && c.y - b.h - 13 >= 4; for (let i = 0; c && i < 4; i++) { y = up ? c.y - b.h - 13 : c.y + c.h + 13; c = hitBox(); }
+      done.push({ x, y, w: b.w, h: b.h });
+      b.e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; b.e.style.setProperty('--x', Math.max(16, Math.min(b.w - 20, X - x)).toFixed(0) + 'px');
+    });
+  }
+  const hush = () => { later = null; Snd.shut(); talk.forEach(b => { b.o = null; b.e.hidden = true; }); };
 
   /* ----- 進行 ----- */
   let acc = 0, last = 0, rate = 1, shake = 0, endT = -1, drag = 0, holdT = 0, lead = 0;
@@ -512,7 +606,7 @@ function start3D() {
         const h = CH[e.h.c], k = CH[e.k.c], hg = e.h.st === 'gone', kg = e.k.st === 'gone';
         Snd.crash(hg || kg);
         // 砕けたら砕けた側が、どちらも無事ならぶつけた側が文句を言う。両方砕けたら順番に言う
-        if (kg) ouch(e.k, e.h); if (hg && !kg) ouch(e.h); if (hg && kg) later = { o: e.h, t: .9 }; if (!hg && !kg) gripe(e.h, e.k); burst(e.h, e.vh, hg ? 24 : 5); burst(e.k, e.vt, kg ? 24 : 5); shake = calm ? 0 : hg || kg ? .35 : .15;
+        if (kg) ouch(e.k, e.h); if (hg && !kg) ouch(e.h); if (hg && kg) later = { o: e.h, t: .9 }; if (!hg && !kg) gripe(e.h, e.k); view.burst(e.h, e.vh, hg ? 24 : 5); view.burst(e.k, e.vt, kg ? 24 : 5); shake = calm ? 0 : hg || kg ? .35 : .15;
         hint(msg(hg && kg ? 'k1' : kg ? 'k2' : e.headOn ? 'k3' : 'k4', h, k) + (hg && !kg ? msg('k5', h) : ''), 2.2);
         $('live').textContent = note;
       }
@@ -521,58 +615,61 @@ function start3D() {
     }
   }
   function throwIt(v, lat) {
-    if (S.over || S.next > 3) return;
+    if (!canLaunch()) return;
     const o = Core.launch(S, v, lat, -1); if (!o) return;
     noteT = 0; drag = 0; lead = .3; $('live').textContent = `${CH[o.c]} ${msg('run')}`; ui();
   }
   function reset() {
+    cancelInput(); lead = 0; Ahead.of = Ahead.end = null;
+    stage.querySelectorAll('.pop').forEach(e => e.remove());
     Bank.deposit(true); hold('');
-    Snd.stop(); hush(); S = Core.make(); Run.save(); Snd.fresh(); endT = -1; acc = 0; rate = 1; noteT = 0; shake = 0; drag = 0; B.forEach(b => b.life = 0);
+    Snd.stop(); hush(); S = Core.make(); Run.save(); Snd.fresh(); endT = -1; acc = 0; rate = 1; noteT = 0; shake = 0; drag = 0; view.reset();
     $('ff').setAttribute('aria-pressed', 'false'); $('res').hidden = true; board(); ui();
   }
   // 音が出ないまま勝手に進まないように、止めて待つ。「続ける」に触れてもらえば、iPhoneでも音を出し直せる
   let held = false, kept = 0;
-  function hold(text) { held = !!text; $('hold').hidden = !held; if (held) { $('hm').innerHTML = phrase(text); pid = null; drag = 0; ren.render(sc, cam); $('hb').focus({ preventScroll: true }); } }
+  function hold(text) { held = !!text; $('hold').hidden = !held; if (held) { $('hm').innerHTML = phrase(text); cancelInput(); render(performance.now()); $('hb').focus({ preventScroll: true }); } }
   $('hb').onclick = () => { Snd.wake(); hold(''); $('hb').blur(); };
   function frame(t) {
     requestAnimationFrame(frame);
-    if (held) { last = t; return; }
+    if (held || document.hidden || !$('res').hidden || document.body.classList.contains('booting')) { last = t; return; }
     if (filming) { last = t; return; } // 動画の画面では、3Dを描くのを休む
     const raw = t - last || 16, dt = Math.min(.05, raw / 1000); last = t;
-    // 1秒ほどコマ落ちが続いたら、描く細かさを1段下げて動きを優先する
-    if (raw < 250) { slow = raw > 40 ? slow + 1 : Math.max(0, slow - .5); if (slow > 30 && pr > 1.25) { pr = Math.max(1.25, pr - .5); slow = 0; ren.setPixelRatio(pr); fit(); } }
-    if (home) { // ホームでは4文字が右回りに滑り続ける
-      const u = t / 7000; // 7秒で1周。「動きを減らす」設定の端末でも、ここは回す（利用者の希望）
-      car.forEach((a, k) => { a.g.visible = true; place(k, { th: evenAt(u - k / 4), ph: .62, dir: -1 }); });
-      moveBits(dt); cam.position.copy(base); ren.render(sc, cam); return;
-    }
+    if (home) { render(t, dt, raw); return; }
     acc += dt * rate;
     while (acc >= Core.H) { acc -= Core.H; handle(Core.step(S)); }
     if (noteT > 0 && (noteT -= dt) <= 0) noteT = 0;
     if (endT > 0 && (endT -= dt) <= 0) result();
     lead = Math.max(0, lead - dt);
-    car.forEach((a, k) => {
-      const o = S.rs.find(o => o.c === k), wait = !o && k === S.next && !lead;
-      a.g.visible = wait || (!!o && o.st !== 'gone'); if (!a.g.visible) { a.fresh = true; tint.uP.value[k].y = 99; }
-      if (o) place(k, o); else if (wait) place(k, { th: 0, ph: Core.PH0, dir: -1 }, drag);
-      slot[k].s.style.transform = `scaleX(${o && o.st === 'run' ? Math.min(1, Core.speed(o) / Core.VMAX) : 0})`;
+    slot.forEach((el, k) => {
+      const o = S.rs[k];
+      el.s.style.transform = 'scaleX(' + (o?.st === 'run' ? Math.min(1, Core.speed(o) / Core.VMAX) : 0) + ')';
     });
     if (S.rs.length && !S.over && !home) {
       Ahead.work();
       if (t - kept > 1000) { kept = t; Run.save(); }
       if (Snd.lost()) return hold(msg('hold1'));
       const m = S.rs.filter(o => o.st === 'run'); Snd.play(m.length, Math.max(0, ...m.map(Core.speed)), rate > 1); }
-    moveBits(dt); moveTalk(dt); ui();
-    shake = Math.max(0, shake - dt); cam.position.copy(base); if (shake) cam.position.add(v1.set(rnd(shake), rnd(shake), 0));
-    ren.render(sc, cam);
+    moveTalk(dt); ui();
+    shake = Math.max(0, shake - dt);
+    render(t, dt, raw);
   }
 
   /* ----- 操作：指を離す直前の速さを使う ----- */
-  let pid = null, tr = [];
+  let pid = null, tr = [], owner = null;
+  const canLaunch = () => !home && !held && !filming && !document.hidden && S.next < 4 && !S.over &&
+    !document.body.classList.contains('booting');
+  function cancelInput() {
+    const id = pid, el = owner;
+    pid = null; owner = null; drag = 0; holdT = 0; tr = [];
+    if (id !== null && el?.hasPointerCapture?.(id)) el.releasePointerCapture(id);
+  }
   const free = e => !e.target.closest('button,a,input,select,label,#res,#shop,#mv,#hold');
   addEventListener('pointerdown', e => {
     Snd.wake();
-    if (home || held || pid !== null || !free(e) || S.next > 3 || S.over || e.button > 0) return;
+    if (!canLaunch() || holdT || pid !== null || !free(e) || e.button > 0 || !e.isPrimary) return;
+    owner = e.target;
+    try { owner.setPointerCapture(e.pointerId); } catch {}
     pid = e.pointerId; tr = [[e.timeStamp, e.clientX, e.clientY]];
   });
   addEventListener('pointermove', e => {
@@ -583,7 +680,7 @@ function start3D() {
   addEventListener('pointerup', e => {
     Snd.wake();
     if (e.pointerId !== pid) return;
-    pid = null; drag = 0; tr.push([e.timeStamp, e.clientX, e.clientY]);
+    pid = null; owner = null; drag = 0; if (!canLaunch()) return; tr.push([e.timeStamp, e.clientX, e.clientY]);
     const z = tr[tr.length - 1];
     let k = tr.findIndex(p => z[0] - p[0] <= 110); // 直前0.11秒ぶん。コマ落ち時も最低3点は見る
     if (z[0] - tr[tr.length - 2][0] < 110) k = Math.min(k, Math.max(0, tr.length - 4));
@@ -595,18 +692,22 @@ function start3D() {
     const u = len / sec / Math.min(560, Math.max(320, stage.clientWidth)); // 1秒に画面何枚ぶん動いたか
     throwIt(u * 2.7, dy / len * u * .8);
   });
-  addEventListener('pointercancel', e => { if (e.pointerId === pid) { pid = null; drag = 0; } });
+  for (const key of ['pointercancel','lostpointercapture']) {
+    addEventListener(key, e => { if (e.pointerId === pid) cancelInput(); }, true);
+  }
+  addEventListener('pagehide', cancelInput);
+  addEventListener('resize', cancelInput);
   addEventListener('contextmenu', e => { if (free(e)) e.preventDefault(); });
   // キーボード：左の矢印キーを長く押すほど速い
   addEventListener('keydown', e => {
-    if (home || held || e.code !== 'ArrowLeft') return;
+    if (!canLaunch() || pid !== null || e.code !== 'ArrowLeft') return;
     e.preventDefault(); Snd.wake(); if (!e.repeat && !holdT) holdT = performance.now();
   });
   addEventListener('keyup', e => {
     if (e.code !== 'ArrowLeft' || !holdT) return;
     const v = 4 + (performance.now() - holdT) / 1000 * 13; holdT = 0; throwIt(v, 0);
   });
-  addEventListener('blur', () => { holdT = 0; pid = null; drag = 0; });
+  addEventListener('blur', cancelInput);
   $('snd').onclick = e => { const on = Snd.toggle(); e.currentTarget.textContent = msg(on ? 'on' : 'off'); e.currentTarget.setAttribute('aria-pressed', on); };
   $('ff').onclick = e => {
     rate = rate === 1 ? 3 : 1; e.currentTarget.setAttribute('aria-pressed', rate > 1); };
@@ -617,7 +718,7 @@ function start3D() {
   $('go').onclick = () => { show(false); $('go').blur(); };
   $('home').onclick = $('toHome').onclick = () => show(true);
   $('vs').onclick = e => { const b = e.target.closest('button'); if (!b) return; Snd.wake(); Snd.pick(b.id.slice(2)); [...$('vs').children].forEach(x => x.setAttribute('aria-pressed', x === b)); };
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { Bank.deposit(true); Run.save(); } Snd.pause(document.hidden); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { cancelInput(); Bank.deposit(true); Run.save(); } Snd.pause(document.hidden); });
 
   /* ----- ショップ ----- */
   const SW = ['#080808', '#5a5a5a', '#a6a6a6', '#ffffff', '#7a4a2b', '#c58a4a', '#f3d9b1', '#5b1a2e', '#d7263d', '#ff6b5e', '#ff8a1f', '#ffc400', '#fff06a', '#b7e34b', '#3fae49', '#0b6e4f', '#12b5a6', '#4fd0f0', '#1f7ae0', '#1b2f8a', '#5a3fd1', '#a24be0', '#f05cc0', '#ffb3d1'];
@@ -655,7 +756,7 @@ function start3D() {
   $('items').oninput = e => { const i = +e.target.id.slice(2); mix[i] = +e.target.value; Bank.set(openId, hex(...mix)); tone(); };
   $('toShop').onclick = () => { openId = null; shop(); document.body.classList.add('shop'); $('items').scrollTop = 0; fit(); };
   $('shopHome').onclick = () => { document.body.classList.remove('shop'); fit(); };
-  Bank.onpaint(() => { paint(); if (document.body.classList.contains('shop')) cash('mn', 'mu', Bank.left()); });
+  Bank.onpaint(() => { view.paint(); if (document.body.classList.contains('shop')) cash('mn', 'mu', Bank.left()); });
 
   /* ----- 動画をつくる ----- */
   let step = 1; // 動画の画面の段。1：単語、2：色、3：作る
@@ -666,12 +767,12 @@ function start3D() {
   const T0 = { f: '#080808', e: '', r: '#ffffff' }, inks = {}; let tw = -1, tk = 'f', tmix = [0, 0, 0], soon = 0;
   try {
     const d = JSON.parse(localStorage.getItem('pdca-movie')) || {}, r0 = localStorage.getItem('pdca-edge') === 'black' ? '#080808' : T0.r;
-    for (const k in T0) inks[k] = CH.map((_, i) => { const c = d[k] && d[k][i]; return /^#[0-9a-f]{6}$/i.test(c) || c === '' && k === 'e' ? c : k === 'r' ? r0 : T0[k]; });
+    for (const k in T0) inks[k] = CH.map((_, i) => { const c = d[k] && d[k][i]; return typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) || c === '' && k === 'e' ? c : k === 'r' ? r0 : T0[k]; });
   } catch (e) { for (const k in T0) inks[k] = CH.map(() => T0[k]); }
   const tcol = k => { const i = Math.max(0, tw); return inks[k][i] || Bank.col('s' + i); };
   function dye(c) { // 選んだ文字（全部なら4つとも）の色を変えて、見本を描き直す
     CH.forEach((_, i) => { if (tw < 0 || tw === i) inks[tk][i] = c; }); try { localStorage.setItem('pdca-movie', JSON.stringify(inks)); } catch (e) {}
-    tshow(); if (!soon) soon = requestAnimationFrame(() => { soon = 0; if (filming && !busy && !film) Movie.still($('mcv'), shape, colors()); });
+    tshow(); if (!soon) soon = requestAnimationFrame(() => { soon = 0; if (filming && !busy && !film && window.Movie) Movie.still($('mcv'), shape, colors()); });
   }
   function tshow() {
     [...$('tw').children].forEach(b => b.setAttribute('aria-pressed', +b.dataset.w === tw));
@@ -686,26 +787,38 @@ function start3D() {
   // 使い終わったら、動画・絵・音を全部手放して軽くする（貯金と買った色は消さない）
   function purge() {
     job++; const v = $('mvd'), c = $('mcv'); v.pause(); v.removeAttribute('src'); v.removeAttribute('poster'); v.load(); v.hidden = true;
-    if (film) URL.revokeObjectURL(film.url); film = null; c.width = c.height = 0; Snd.tidy(); ren.renderLists.dispose();
+    if (film) URL.revokeObjectURL(film.url); film = null; c.width = c.height = 0; Snd.tidy(); view.release?.();
   }
   function stand(text) { // 作る前の画面
     $('after').hidden = true; $('mk').hidden = $('shape').hidden = false; $('mk').disabled = false; $('mb').style.transform = ''; $('mcv').hidden = false;
-    if (!window.Movie || !Movie.kind()) { $('mk').disabled = true; return say(msg(window.Movie ? 'm1' : 'm2')); }
-    Movie.still($('mcv'), shape, colors()); say(text || msg('m3'));
+    Movie.still($('mcv'), shape, colors());
+    if (!Snd.supported || !Movie.kind()) { $('mk').disabled = true; return say(msg('m1')); }
+    $('mk').disabled = busy;
+    say(text || msg('m3'));
+  }
+  function deadline(task, ms) {
+    let timeout;
+    const limit = new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('Movie preparation timeout')), ms); });
+    return Promise.race([task,limit]).finally(() => clearTimeout(timeout));
   }
   async function make() {
-    if (busy) return; const A = window.AudioContext || window.webkitAudioContext, ac = new A(), me = ++job; busy = true; // 音は、押した瞬間に用意しないと鳴らない
+    if (busy || !filming || step !== 3 || film) return;
+    const A = window.AudioContext || window.webkitAudioContext, me = ++job;
+    let ac; busy = true; // 音は、押した瞬間に用意しないと鳴らない
     $('mk').disabled = true; $('shape').hidden = true; say(msg('m4'));
     try {
-      ac.resume().catch(() => {});
-      const r = await Movie.record({ canvas: $('mcv'), shape, col: colors(), ac, OAC: Tune.OAC, parts: Snd.parts, sr: Tune.SR, voice: await Snd.cycle(), speak: Snd.on, tick: p => { $('mb').style.transform = `scaleX(${p})`; }, alive: () => job === me && !document.hidden });
+      ac = new A();
+      await deadline(ac.resume(), 5000);
+      const voice = await deadline(Snd.cycle(), 8000);
+      if (job !== me) return;
+      const r = await Movie.record({ canvas: $('mcv'), shape, col: colors(), ac, OAC: Tune.OAC, parts: Snd.parts, sr: Tune.SR, voice, speak: Snd.on, tick: p => { $('mb').style.transform = `scaleX(${p})`; }, alive: () => job === me && !document.hidden });
       if (job === me && !r) stand(msg('m5'));
       else if (r && job === me) {
         film = { blob: r.blob, ext: r.ext, url: URL.createObjectURL(r.blob) }; $('mvd').poster = $('mcv').toDataURL('image/jpeg', .8); $('mcv').hidden = true; $('mcv').width = $('mcv').height = 0;
         $('mvd').src = film.url; $('mvd').hidden = false; $('mk').hidden = true; $('after').hidden = false; $('sv2').disabled = false; say(msg(film.ext === 'mp4' ? 'm6' : 'm7'));
       }
     } catch (e) { console.error(e); if (job === me) stand(msg('m8')); }
-    finally { busy = false; ac.close().catch(() => {}); if (filming && !film && job !== me) stand(); }
+    finally { busy = false; ac?.close().catch(() => {}); if (filming && !film) { if (job !== me) stand(); else $('mk').disabled = false; } }
   }
   // 端末の共有画面を開く。ページから直接開けなければ、claude の保存を使う（iPhoneアプリでは、これが共有画面になる）
   let direct = true;
@@ -738,7 +851,9 @@ function start3D() {
   }
   const mean = ([w, m]) => Lang.ja ? m : means && means.l === Lang.now && means[w] || '';
   function choose4() {
-    const list = window.PDCA_WORDS || {}, G = LIST8(list); let kept = []; try { kept = JSON.parse(localStorage.getItem('pdca-words')) || []; } catch (e) {}
+    const list = window.PDCA_WORDS || {}, G = LIST8(list);
+    let kept = [...$('wl').querySelectorAll('select')].map(el => el.value);
+    if (!kept.length) try { kept = JSON.parse(localStorage.getItem('pdca-words')) || []; } catch (e) {}
     $('wl').innerHTML = CH.map((c, i) => {
       const opt = x => `<option value="${x[0]}">${big(x[0])}${mean(x) && '　' + mean(x)}</option>`;
       return `<label><b>${c}</b><select id="w-${i}" aria-label="${c}: ${msg('pickw')}">${opt(HOME[i])}${(list[c] || []).map(([g, ws]) => `<optgroup label="${msg('gc' + G.indexOf(g))}">${ws.filter(x => x[0] !== HOME[i][0]).map(opt).join('')}</optgroup>`).join('')}</select></label>`;
@@ -762,32 +877,49 @@ function start3D() {
     if (w > m && m) h.style.fontSize = Math.floor(parseFloat(getComputedStyle(h).fontSize) * m / w) + 'px';
   }
   function relang() {
+    $('snd').setAttribute('aria-pressed', Snd.on);
     $('snd').textContent = msg(Snd.on ? 'on' : 'off'); $('ru').textContent = Lang.unit(1); slot.forEach(e => e.u.textContent = Lang.ja ? '周' : '');
     $('vs').innerHTML = VS.map(([w, l]) => `<button id="v-${w}" aria-pressed="${w === Snd.who}">${msg(l)}</button>`).join('');
-    $('tc').innerHTML = pal('t', tmix); cash('sv', 'su', shown); cash('mn', 'mu', Bank.left()); ren.domElement.setAttribute('aria-label', document.title);
+    $('tc').innerHTML = pal('t', tmix); cash('sv', 'su', shown); cash('mn', 'mu', Bank.left()); view.canvas.setAttribute('aria-label', document.title);
     noteT = 0; board(); ui(); title();
     const big = getComputedStyle(document.documentElement).getPropertyValue('--big'), l = Lang.now; // 見出しの書体は後から届くので、届いたら描き直す
-    document.fonts?.load(`400 64px ${big}`, msg('cyc2') + document.title + '0123456789').then(() => { if (l === Lang.now) { board(); title(); fit(); } }, () => {});
+    document.fonts?.load(`400 64px ${big}`, msg('cyc2') + document.title + '0123456789').then(() => { if (l === Lang.now) { board(); title(); fit(); if (held || document.body.classList.contains('booting')) render(performance.now()); } }, () => {});
   }
   $('ls').innerHTML = Lang.LIST.map(([k, n]) => `<option value="${k}" lang="${k}">${n}</option>`).join(''); $('ls').value = Lang.now;
   $('ls').onchange = e => { Lang.set(e.target.value); relang(); fit(); e.target.blur(); };
   addEventListener('resize', title);
 
-  const ro = new ResizeObserver(fit); ro.observe(stage); fit();
-  paint();
-  for (let q = 0; q < 4; q++) { car.forEach((a, k) => { a.let3.material = skin[k][q]; a.g.visible = true; }); if (!q) B[0].life = 1; moveBits(0); ren.render(sc, cam); } B[0].life = 0;
-  board(); relang();
-  $('load').remove(); if (S.rs.length) { home = false; document.body.classList.remove('home'); fit(); board(); $('hint').hidden = false; if (!S.over) { S.rs.forEach(o => place(o.c, o)); car.forEach((a, k) => { const o = S.rs.find(o => o.c === k); a.g.visible = !!o && o.st !== 'gone'; }); hold(msg('hold2')); } } ui();
+  if (S.rs.length) {
+    home = false;
+    document.body.classList.remove('home');
+    $('hint').hidden = false;
+  }
+  setup();
+  const ro = new ResizeObserver(() => { fit(); if (held || document.body.classList.contains('booting')) render(performance.now()); });
+  ro.observe(stage);
+  relang();
+  if (!Snd.supported) {
+    $('snd').disabled = true;
+    $('vs').hidden = true; $('vl').hidden = true;
+  }
+  render(performance.now());
+  if (S.over) result();
+  else if (!home) hold(msg('hold2'));
   requestAnimationFrame(frame);
 }
 
-function boot(d) {
-  const r = d && d.S && d.S.ver === 5 && d.S.rs.length ? d.S : Run.load(); if (r) S = r;
-  if (!window.THREE) { $('load').textContent = msg('e1'); return; }
-  try { start3D(); if (S.over) result(); }
-  catch (e) { console.error(e); $('load') && ($('load').textContent = msg('e2')); }
-}
-const hot = window.claude?.hot;
-hot?.snapshot?.(() => ({ S }));
-hot?.ready ? hot.ready(boot) : boot(hot?.data ?? {});
+window.startPDCA = async (report, active) => {
+  // 追加の書体を待つ間も端末の標準書体でコース・進捗を表示できる。
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = 'https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Zen+Kaku+Gothic+New:wght@500;700&display=swap';
+  document.head.append(link);
+  const hot = window.claude?.hot;
+  hot?.snapshot?.(() => ({ S }));
+  const data = hot?.ready ? await new Promise(ok => hot.ready(ok)) : hot?.data;
+  const saved = validRun(data?.S) ? data.S : Run.load();
+  if (saved) S = saved;
+  await Snd.prepare(report);
+  if (active()) startGame();
+};
 }

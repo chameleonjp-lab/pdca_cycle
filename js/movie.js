@@ -36,23 +36,84 @@ window.Movie = (() => {
     x.fillStyle = face; x.fillText(text, X, Y);
     return { c, w, X, Y, mx: X + w / 2, my: Y - em * .37 };
   }
-  function prepare(shape, col, lite) { // lite：1枚だけ見せるときは、波のための1字ずつの絵を作らない
-    const [W, H] = SIZE[shape], L = plan(W, H), x = document.createElement('canvas').getContext('2d');
-    x.font = `400 ${L.em}px ${FONT}`; const wide = Math.max(...WORDS.map(w => x.measureText(w).width)), em = Math.floor(L.em * Math.min(1, L.fit / wide));
-    const g = Math.floor(L.rx * .37), text = col.text || WORDS;
-    // 単語ごとの大きさ。選んだ単語が長ければ枠に入るまで縮め、画面の端からはみ出さないように寄せる
-    x.font = `400 100px ${FONT}`; const unit = text.map(w => x.measureText(w).width / 100), tall = H > W, tail = w => /[gjpqy]/.test(w.slice(1));
-    // 横長で左右の単語が長いときは、小さくなりすぎないように四隅へ置く（左上 P →右上 D →右下 C →左下 A の右回り）
-    if (!tall && [1, 3].some(i => text[i] !== WORDS[i] && L.max[i] / unit[i] < 62)) Object.assign(L, { corner: true, at: [[322, 104], [958, 104], [958, 618], [322, 618]], max: [570, 570, 570, 570], cap: [1.1, 1.1, 1.1, 1.1], tilt: [-.03, .03, -.03, .03] });
-    const size = text.map((w, i) => {
-      if (w === WORDS[i] && !L.corner) return Math.floor(em * L.size[i]);
-      const low = tall && i < 2 && tail(w), e = Math.floor(Math.min(em * (low ? 1 : L.cap[i]), L.max[i] / unit[i])), half = unit[i] * e / 2 + e * .06; // 縦長の上2つは、g や y の下が次の段に当たらない大きさにして少し上げる
-      if (low) L.at[i][1] -= i ? e * .14 : e * .2;
-      L.at[i][0] = Math.min(Math.max(L.at[i][0], 14 + half), W - 14 - e * .18 - half); return e;
+  // 先頭だけ15%大きく保つ。横幅を超えるときは2字目以降だけ縮める。
+  const INITIAL = 1.15;
+  function layout(shape, text) {
+    const [W,H] = SIZE[shape], L = plan(W,H), x = document.createElement('canvas').getContext('2d');
+    x.font = '400 100px ' + FONT;
+    const unit = word => [...word].reduce((n, ch) => n + x.measureText(ch).width, 0) / 100;
+    const em = Math.floor(Math.min(L.em, L.fit / Math.max(...WORDS.map(unit))));
+    const tall = H > W;
+    if (!tall && [1,3].some(i => text[i] !== WORDS[i] && L.max[i] / unit(text[i]) < 62)) {
+      Object.assign(L, { corner:true, at:[[322,104],[958,104],[958,618],[322,618]],
+        max:[570,570,570,570], cap:[1.1,1.1,1.1,1.1], tilt:[-.03,.03,-.03,.03] });
+    }
+    const words = text.map((word, i) => {
+      const original = word === WORDS[i] && !L.corner;
+      const low = tall && i < 2 && /[gjpqy]/.test(word.slice(1));
+      const e = original ? Math.floor(em * L.size[i]) :
+        Math.floor(Math.min(em * (low ? 1 : L.cap[i]), L.max[i] / unit(word)));
+      const initial = e * INITIAL;
+      const available = L.max[i] - unit(word[0]) * initial;
+      let rest = Math.min(e, Math.floor(available / unit(word.slice(1))));
+      // ブラウザが文字幅を丸める場合も実測で合わせる。
+      let width, glyphs;
+      do {
+        width = 0;
+        glyphs = [...word].map((ch,j) => {
+          const size = j ? rest : initial, off = width;
+          x.font = '400 ' + size + 'px ' + FONT;
+          const m = x.measureText(ch);
+          width += m.width;
+          return { ch, size, off, ascent:m.actualBoundingBoxAscent || .9 * size };
+        });
+        if (width <= L.max[i] || rest <= 1) break;
+        rest--;
+      } while (true);
+      const pad = initial * .11 + 12, half = width * .5;
+      const at = L.at[i];
+      at[0] = Math.max(pad + half, Math.min(at[0], W - pad - half - initial * .18));
+      if (low) at[1] -= i ? e * .14 : e * .2;
+      const baseline = e * .42;
+      // 上端の文字は跳ねる量を制限。先頭のサイズを変えず、回転中も余白を残す。
+      const rise = Math.min(...glyphs.map(g => at[1] + baseline - (g.ascent + g.size * .07) * 1.1
+        - Math.abs(L.tilt[i]) * (half + initial * .25) - 9));
+      const jump = Math.max(0, Math.min(em * (tall ? .30 : .42), rise));
+      return { glyphs, w:width, baseline, jump, initial, rest, e };
     });
-    // 波のときに使う、単語を1字ずつに分けた絵。影と側面を先に全部置き、その上に面を置くと、1枚絵のときと同じ見た目になる
-    const split = (word, i) => { const e = size[i], a = [col.word[i], col.shade[i], col.side && col.side[i], col.edge[i]]; x.font = `400 ${e}px ${FONT}`; return [...word].map((ch, j) => ({ off: x.measureText(word.slice(0, j + 1)).width - x.measureText(ch).width, back: sprite(ch, e, ...a, 'back'), front: sprite(ch, e, ...a, 'front') })); };
-    return { W, H, L, col, em, chars: lite ? [] : text.map(split), words: text.map((w, i) => sprite(w, size[i], col.word[i], col.shade[i], col.side && col.side[i], col.edge[i])), lets: LET.map((w, i) => sprite(w, g, col.word[i], col.shade[i], col.side && col.side[i], col.edge[i])) };
+    x.canvas.width = x.canvas.height = 0;
+    return {W,H,L,em,words};
+  }
+  function drawWord(x, word, chars, lifts) {
+    for (const side of ['back','front']) chars.forEach((l, j) => {
+      const g = l[side], u = lifts?.[j] || 0;
+      x.save();
+      x.translate(l.off - word.w / 2 + g.w / 2, word.baseline - u * word.jump);
+      x.scale(1 - u * .04, 1 + u * .1);
+      x.drawImage(g.c, -g.mx, -g.Y);
+      x.restore();
+    });
+  }
+  function prepare(shape, col, lite) {
+    const k = layout(shape, col.text || WORDS);
+    k.col = col;
+    k.lets = LET.map((w,i) => sprite(w, Math.floor(k.L.rx * .37), col.word[i], col.shade[i], col.side?.[i], col.edge[i]));
+    k.chars = k.words.map((word,i) => {
+      const colors = [col.word[i], col.shade[i], col.side?.[i], col.edge[i]];
+      const chars = word.glyphs.map(({ch,size,off}) => ({ off,
+        back:sprite(ch,size,...colors,'back'), front:sprite(ch,size,...colors,'front') }));
+      // 静止画もジャンプも同一の文字・基準線を使う。
+      const c = word.c = document.createElement('canvas'), ctx = c.getContext('2d');
+      word.mx = Math.ceil(word.w / 2 + word.initial * .45);
+      word.my = Math.ceil(word.initial);
+      c.width = word.mx * 2; c.height = word.my * 2;
+      ctx.translate(word.mx,word.my);
+      drawWord(ctx,word,chars);
+      if (!lite) return chars;
+      for (const l of chars) for (const g of [l.back,l.front]) g.c.width = g.c.height = 0;
+      return [];
+    });
+    return k;
   }
   function clear(k) { if (k) [...k.words, ...k.lets, ...k.chars.flat().flatMap(l => [l.back, l.front])].forEach(s => { s.c.width = s.c.height = 0; }); }
 
@@ -122,10 +183,7 @@ window.Movie = (() => {
       const p = clamp(q / SLAM), z = 1 + (1 - p * p) * 3.4; // 大きいまま落ちてきて、当たったらもう動かない
       x.save(); x.translate(...k.L.at[i]); x.rotate(k.L.tilt[i] * (1 + (1 - p) * 5)); x.scale(z, z); x.globalAlpha = clamp(p * 1.6);
       const ups = k.wave ? k.chars[i].map((_, j) => lift(k, i, j, t)) : [];
-      if (ups.some(u => u)) for (const side of ['back', 'front']) k.chars[i].forEach((l, j) => {
-        const g = l[side], u = ups[j], X = l.off - s.mx + s.X + g.w / 2, Y = s.Y - s.my; // 字の下の中央を軸に、少し縦に伸びながら跳ぶ
-        x.save(); x.translate(X, Y - u * k.em * (k.W > k.H ? .42 : .3)); x.scale(1 - u * .04, 1 + u * .1); x.drawImage(g.c, -g.mx, -g.Y); x.restore();
-      });
+      if (ups.some(Boolean)) drawWord(x, s, k.chars[i], ups);
       else x.drawImage(s.c, -s.mx, -s.my);
       x.restore();
     });
@@ -157,31 +215,62 @@ window.Movie = (() => {
   }
 
   const KINDS = ['video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/mp4;codecs=avc1.42E01F,opus', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
-  const kind = () => window.MediaRecorder && HTMLCanvasElement.prototype.captureStream ? KINDS.find(k => MediaRecorder.isTypeSupported(k)) : null;
+  const kind = () => window.MediaRecorder?.isTypeSupported && HTMLCanvasElement.prototype.captureStream ? KINDS.find(k => MediaRecorder.isTypeSupported(k)) : null;
 
   /* o = { canvas, shape, col, ac（押した瞬間に作った AudioContext）, OAC, parts, sr, voice, speak, tick(0〜1), alive() } */
   async function record(o) {
     const type = kind(); if (!type) throw new Error('unsupported');
-    const wave = VOICE + (o.voice ? o.voice.duration : 1) + .1, len = wave + WAVE + BEAT * 3 + TAIL + REST, sound = await track(o, o.voice, len, wave);
-    const k = prepare(o.shape, o.col); k.wave = wave; const cv = o.canvas; cv.width = k.W; cv.height = k.H;
-    const x = cv.getContext('2d', { alpha: false }); draw(x, k, 0);
-    const dest = o.ac.createMediaStreamDestination(), src = o.ac.createBufferSource(); src.buffer = sound; src.connect(dest); if (o.speak) src.connect(o.ac.destination);
-    const pic = cv.captureStream(30), rec = new MediaRecorder(new MediaStream([...pic.getVideoTracks(), ...dest.stream.getAudioTracks()]), { mimeType: type, videoBitsPerSecond: 6e6, audioBitsPerSecond: 128000 });
-    const bits = []; rec.ondataavailable = e => { if (e.data && e.data.size) bits.push(e.data); };
-    const done = new Promise((ok, ng) => { rec.onstop = ok; rec.onerror = e => ng(e.error || new Error('record')); });
+    const wave = VOICE + (o.voice ? o.voice.duration : 1) + .1, len = wave + WAVE + BEAT * 3 + TAIL + REST;
+    const sound = await track(o, o.voice, len, wave);
+    if (!o.alive()) return null;
+    const k = prepare(o.shape, o.col), cv = o.canvas, bits = [];
+    let src, dest, pic, rec, timer, animation, cancel;
     try {
-      rec.start(); src.start(o.ac.currentTime + .1);
-      const t0 = performance.now() + 100; let ok = true;
-      await new Promise(r => { const f = () => { if (!o.alive()) { ok = false; return r(); } const t = (performance.now() - t0) / 1000; draw(x, k, Math.max(0, Math.min(len, t))); o.tick(clamp(t / len)); t < len ? requestAnimationFrame(f) : r(); }; requestAnimationFrame(f); });
-      if (rec.state !== 'inactive') rec.stop(); await done;
-      if (!ok) return null;
-      const t = type.split(';')[0]; return { blob: new Blob(bits, { type: t }), ext: t.slice(6) };
-    } finally { // 録画に使ったものは、うまくいってもいかなくても必ず手放す
-      try { src.stop(); } catch (e) {} src.disconnect(); src.buffer = null; bits.length = 0;
-      pic.getTracks().forEach(t => t.stop()); dest.stream.getTracks().forEach(t => t.stop()); clear(k);
+      k.wave = wave; cv.width = k.W; cv.height = k.H;
+      const x = cv.getContext('2d', { alpha: false }); draw(x, k, 0);
+      dest = o.ac.createMediaStreamDestination();
+      src = o.ac.createBufferSource(); src.buffer = sound; src.connect(dest); if (o.speak) src.connect(o.ac.destination);
+      pic = cv.captureStream(30);
+      rec = new MediaRecorder(new MediaStream([...pic.getVideoTracks(), ...dest.stream.getAudioTracks()]), { mimeType: type, videoBitsPerSecond: 6e6, audioBitsPerSecond: 128000 });
+      rec.ondataavailable = e => { if (e.data && e.data.size) bits.push(e.data); };
+      const ok = await new Promise((resolve, reject) => {
+        let complete = false;
+        cancel = () => { if (!o.alive()) resolve(false); };
+        document.addEventListener('visibilitychange', cancel);
+        rec.onstop = () => resolve(complete);
+        rec.onerror = e => reject(e.error || new Error('record'));
+        timer = setTimeout(() => reject(new Error('Recording timeout')), (len+8)*1000);
+        rec.start(); src.start(o.ac.currentTime + .1);
+        const t0 = performance.now() + 100;
+        const frame = () => {
+          if (!o.alive()) return resolve(false);
+          try {
+            const t = (performance.now() - t0) / 1000;
+            draw(x,k,Math.max(0,Math.min(len,t))); o.tick(clamp(t/len));
+            if (t < len) animation = requestAnimationFrame(frame);
+            else { complete = true; rec.stop(); }
+          } catch (e) { reject(e); }
+        };
+        animation = requestAnimationFrame(frame);
+      });
+      if (!ok || !o.alive()) return null;
+      if (!bits.length) throw new Error('Empty movie');
+      const t = type.split(';')[0]; return { blob:new Blob(bits, {type:t}), ext:t.slice(6) };
+    } finally {
+      clearTimeout(timer); cancelAnimationFrame(animation);
+      if (cancel) document.removeEventListener('visibilitychange', cancel);
+      if (rec) {
+        rec.onstop = rec.onerror = rec.ondataavailable = null;
+        try { if (rec.state !== 'inactive') rec.stop(); } catch {}
+      }
+      try { src?.stop(); } catch {}
+      src?.disconnect();
+      pic?.getTracks().forEach(t => t.stop());
+      dest?.stream.getTracks().forEach(t => t.stop());
+      clear(k);
     }
   }
   // 作る前に見せる、できあがりの1枚
   function still(cv, shape, col) { const k = prepare(shape, col, true); cv.width = k.W; cv.height = k.H; draw(cv.getContext('2d', { alpha: false }), k, VOICE); clear(k); }
-  return { draw, prepare, clear, record, still, kind, SIZE };
+  return { draw, layout, prepare, clear, record, still, kind, SIZE };
 })();
