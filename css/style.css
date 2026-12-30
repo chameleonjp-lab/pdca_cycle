@@ -1,7 +1,18 @@
-:root{--k:#0b0b0b;--w:#fff;--g:#a9a9a9;--l:#3a3a3a;--big:"Dela Gothic One","Hiragino Sans","Noto Sans JP",sans-serif}
+:root{--txt:"Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP",sans-serif;--k:#0b0b0b;--w:#fff;--g:#a9a9a9;--l:#3a3a3a;--big:"Dela Gothic One","Hiragino Sans","Noto Sans JP",sans-serif}
+/* 言語ごとの書体と改行。ほかの言語は上の書体に字がそろっている（ベトナム語は本文だけ端末の書体） */
+:root:lang(zh-CN){--big:"Noto Sans SC","PingFang SC",sans-serif;--txt:"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif}
+:root:lang(zh-TW){--big:"Noto Sans TC","PingFang TC",sans-serif;--txt:"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif}
+:root:lang(ko){--big:"Black Han Sans","Apple SD Gothic Neo",sans-serif;--txt:"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif}
+:root:lang(th){--big:"Noto Sans Thai",Thonburi,sans-serif;--txt:Thonburi,"Leelawadee UI","Noto Sans Thai",sans-serif}
+:root:lang(vi){--txt:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+:root:not(:lang(ja)) body *{word-break:normal}:root:lang(ko) body *{word-break:keep-all}
+:root:not(:lang(ja)) button{white-space:normal;line-height:1.15;overflow-wrap:anywhere}
+:root:not(:lang(ja)) .bar h2{white-space:normal;flex:1 1 0;font-size:19px;line-height:1.1}:root:not(:lang(ja)) .bar button{flex:none;max-width:42%}:root:not(:lang(ja)) #money{font-size:13px;flex:none}:root:not(:lang(ja)) #money b{font-size:17px}
+:root:not(:lang(ja)) .pal label{grid-template-columns:7.8em minmax(0,1fr);font-size:13px}
+:root:not(:lang(ja)) #sheet .c.m{font-size:clamp(26px,min(8vw,6vh),38px)}:root:not(:lang(ja)) #sheet .sum h2{flex:none;max-width:52%}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
-body{margin:0;background:var(--k);color:var(--w);color-scheme:dark;font:500 16px/1.5 "Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP",sans-serif;display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden;touch-action:none;overscroll-behavior:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--k);color:var(--w);color-scheme:dark;font:500 16px/1.5 var(--txt);display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden;touch-action:none;overscroll-behavior:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 header{display:flex;align-items:center;gap:8px;padding:10px 16px 0;max-width:1000px;width:100%;margin:auto}
 header strong{font:400 clamp(18px,3.4vw,28px)/1.1 var(--big);white-space:nowrap}
 #home{margin-right:auto}header strong+button{margin-left:auto}
@@ -10,7 +21,12 @@ body.home header,body.home footer,body:not(.home) #top,body:not(.home) #menu{dis
 #top{padding:18px 16px 0;text-align:center}
 h1{font:400 clamp(34px,min(9.8vw,9vh),64px)/1.12 var(--big);margin:0}
 h1 span{display:block;white-space:nowrap}
-#nt{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:center;max-width:560px;margin:0 auto 14px;padding:7px 10px;border:2px solid var(--w);border-radius:6px;font-size:13px;font-weight:700;line-height:1.45;text-align:left;word-break:keep-all;overflow-wrap:anywhere}
+#tb{display:grid;grid-template-columns:auto 1fr;gap:8px;max-width:560px;margin:0 auto 12px}
+#lg{position:relative;display:grid;place-items:center;min-height:44px;padding:0 12px;border:2px solid var(--w);border-radius:6px;font-weight:700;font-size:14px;cursor:pointer}
+#lg select{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;cursor:pointer;touch-action:manipulation}
+#lg:focus-within{outline:3px solid var(--g);outline-offset:3px}
+:root:not(:lang(ja)) #nt{display:block;align-content:center;font-size:12px;line-height:1.4}:root:not(:lang(ja)) #nt b{padding:1px 5px;margin-right:4px}
+#nt{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:center;margin:0;padding:7px 10px;border:2px solid var(--w);border-radius:6px;font-size:13px;font-weight:700;line-height:1.45;text-align:left;word-break:keep-all;overflow-wrap:anywhere}
 #nt b{background:var(--w);color:var(--k);border-radius:3px;padding:4px 6px;white-space:nowrap}
 #menu{padding:4px 16px 14px;max-width:560px;width:100%;margin:auto}
 #menu ol{margin:0 0 12px;padding:0;list-style:none;font-weight:700;font-size:clamp(12.5px,3.7vw,15px);line-height:1.6;text-align:center}
@@ -44,6 +60,7 @@ button:focus-visible{outline:3px solid var(--g);outline-offset:3px}
 .pop{position:absolute;left:0;top:0;font:400 26px/1 var(--big);color:#fff;text-shadow:2px 0 #000,-2px 0 #000,0 2px #000,0 -2px #000,2px 2px #000,-2px -2px #000,2px -2px #000,-2px 2px #000,0 0 8px #000;pointer-events:none;white-space:nowrap}
 footer{padding:8px 16px 16px;max-width:1000px;width:100%;margin:auto}
 #sale{margin:0 0 8px;display:flex;align-items:baseline;justify-content:center;gap:8px;font-weight:700;font-size:16px;line-height:1}
+#sale span{flex:none}
 #sale b{font:400 32px/1 var(--big);font-variant-numeric:tabular-nums}
 #sale i{font-style:normal;font-size:13px;background:var(--w);color:var(--k);border-radius:4px;padding:5px 7px;white-space:nowrap;align-self:center}
 #sale i[hidden]{display:none}
@@ -57,7 +74,7 @@ footer{padding:8px 16px 16px;max-width:1000px;width:100%;margin:auto}
 #slots li.gone b{text-decoration:line-through;text-decoration-thickness:3px}
 #slots b{font:400 24px/1 var(--big)}
 #slots .n{float:right;font:400 20px/24px var(--big)}
-#slots .n small{font:700 13px/1 "Zen Kaku Gothic New",sans-serif;margin-left:1px}
+#slots .n small{font:700 13px/1 var(--txt);margin-left:1px}
 #slots p{margin:4px 0 6px;font-size:13px;line-height:1.3;white-space:nowrap}
 #slots u{display:block;height:5px;background:var(--l);border-radius:3px;overflow:hidden}
 #slots .next u{background:#ddd}
@@ -75,7 +92,7 @@ footer{padding:8px 16px 16px;max-width:1000px;width:100%;margin:auto}
 #sheet .c.m small{font-size:.42em}
 #sheet h2{font:400 18px/1.2 var(--big);margin:0}
 #sheet .c{font:400 clamp(48px,min(17vw,10vh),80px)/1 var(--big);margin:0;white-space:nowrap}
-#sheet .c small{font:700 .32em/1 "Zen Kaku Gothic New","Hiragino Sans",sans-serif;margin-left:.2em}
+#sheet .c small{font:700 .32em/1 var(--txt);margin-left:.2em}
 #sheet dl{margin:0 0 18px;display:grid;grid-template-columns:auto 1fr auto;column-gap:12px;align-items:center}
 #sheet dt,#sheet dd{margin:0;padding:5px 0;font-size:18px;font-weight:700}
 #sheet dd.v{font-family:var(--big);font-weight:400;text-align:right}
@@ -83,7 +100,7 @@ footer{padding:8px 16px 16px;max-width:1000px;width:100%;margin:auto}
 #cm{margin:0 0 10px;padding:12px 0 0;border-top:2px solid var(--k);font-size:17px;font-weight:700;line-height:1.55}
 #cm span{display:block;text-wrap:balance;word-break:keep-all;overflow-wrap:anywhere}
 #cm span+span{margin-top:6px}
-#sheet em{font:700 .8em/1 "Zen Kaku Gothic New","Hiragino Sans",sans-serif;margin-left:2px}
+#sheet em{font:700 .8em/1 var(--txt);margin-left:2px}
 #sheet .bt{position:sticky;bottom:-20px;margin:0 -24px -20px;padding:8px 24px 20px;background:var(--w);display:grid;grid-template-columns:2fr 1fr;gap:10px}
 #sheet button{padding:0 6px;background:var(--k);border-color:var(--k);font-size:17px;min-height:52px}
 #sheet #toHome{background:var(--w);color:var(--k)}
@@ -131,15 +148,21 @@ body.shop #top,body.shop #menu,body:not(.shop) #shop{display:none}
 #box canvas,#box video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 #box [hidden]{display:none}
 #mc,#pk{max-width:560px;width:100%;margin:auto}
-#mv.pick #mc,#mv:not(.pick) #pk,#mv.pick #mvBack{display:none}
+#mv:not([data-step='1']) #pk,#mv:not([data-step='2']) #tint,#mv:not([data-step='3']) #mc,#mv[data-step='1'] #mvBack{display:none}
+#tint{max-width:560px;width:100%;margin:auto;min-height:0;max-height:62vh;display:grid;grid-template-rows:minmax(0,1fr) auto}
+#tp{overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain;padding:8px 4px 4px;margin:0 -4px}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;margin-bottom:6px}
+.seg button{padding:0 4px;display:flex;align-items:center;justify-content:center;gap:7px}
+.seg button[aria-pressed=true]{background:var(--w);color:var(--k)}
+.seg i{flex:none;width:18px;height:18px;border-radius:50%;border:1px solid #777;box-shadow:0 0 0 1px var(--k),0 0 0 2px var(--w)}
+#tint .pal{padding:4px 0 0}#tint .sw button{min-height:34px}#tint .pal label{margin-top:0}#tint .pal input{height:40px}
 #mv .bar h2{margin-right:auto}
 #wl{display:grid;gap:8px;margin-top:12px}
 #wl label{display:grid;grid-template-columns:34px minmax(0,1fr);align-items:center;}
 #wl b{font:400 26px/1 var(--big)}
 #wl select{appearance:none;-webkit-appearance:none;width:100%;min-width:0;height:46px;padding:0 38px 0 12px;border:2px solid var(--w);border-radius:6px;background:var(--k) linear-gradient(45deg,transparent 50%,#fff 50%) right 20px center/7px 7px no-repeat;background-image:linear-gradient(45deg,transparent 50%,#fff 50%),linear-gradient(-45deg,transparent 50%,#fff 50%);background-position:right 20px center,right 13px center;background-size:7px 7px;color:var(--w);font-family:inherit;font-weight:700;font-size:16px;text-overflow:ellipsis}
 #wl select:focus-visible{outline:3px solid var(--g);outline-offset:2px}
-#el{margin:12px 0 0;font-size:14px;text-align:center}#pk .row{margin-top:6px}
-#nx{width:100%;min-height:54px;font:400 20px/1 var(--big);background:var(--w);color:var(--k);margin-top:12px}
+#nx,#nx2{width:100%;min-height:54px;font:400 20px/1 var(--big);background:var(--w);color:var(--k);margin-top:12px}
 #mt{text-align:center;font-weight:700;margin:12px 0 10px;line-height:1.5;min-height:3em;display:grid;place-content:center;word-break:keep-all;overflow-wrap:anywhere}
 #mp{height:6px;background:var(--l);border-radius:3px;overflow:hidden}
 #mp s{display:block;height:100%;background:var(--w);transform-origin:0 50%;transform:scaleX(0)}
@@ -150,9 +173,12 @@ body.shop #top,body.shop #menu,body:not(.shop) #shop{display:none}
 #sv2{margin:0;font-size:18px}#rm{min-height:54px}
 #rb{margin:2px 0 0;text-align:right;font-size:14px;font-weight:700;line-height:1.3}
 @media(max-width:380px){.bar{gap:8px}#money{font-size:13px}#money b{font-size:17px;margin:0 2px 0 4px}#shopHome{padding:0 10px}}
-@media(max-height:680px) and (min-height:561px){#top{padding-top:10px}#nt{margin-bottom:8px;padding:5px 8px;font-size:12px}h1{font-size:min(7.8vw,40px)}h1 span{display:inline}}
+@media(max-height:680px) and (min-height:561px){#top{padding-top:10px}#tb{margin-bottom:8px}#nt{padding:5px 8px;font-size:12px}h1{font-size:min(7.8vw,40px)}h1 span{display:inline}}
 @media(max-height:640px){#sheet dt,#sheet dd{padding:3px 0}#cm{padding-top:8px}}
 @media(max-height:560px){body.home{align-content:stretch;grid-template-rows:auto minmax(0,1fr)}body.home #stage{height:44%;align-self:center}body.home h1{font-size:min(3.8vw,36px)}h1 span{display:inline}#menu{touch-action:pan-y}#menu ol{line-height:1.45}#go{min-height:46px}#vl{margin:8px 0 4px}.cr{margin-top:4px}
 body.shop{grid-template:minmax(0,1fr)/1fr 1fr}body.shop #stage{grid-area:1/1;height:auto;align-self:stretch}#shop{grid-area:1/2;max-height:100%}
-#mv{grid-template:auto minmax(0,1fr)/minmax(0,1.4fr) minmax(0,1fr);column-gap:20px}#mv .bar{grid-column:1/-1;padding:6px 0}#pk{max-height:100%;overflow:auto;padding:0 4px 4px}#wl{margin-top:0;gap:5px}#wl select{height:40px}#el{margin-top:5px}#pk .row{margin-top:3px}#nx{min-height:44px;margin-top:6px}#tl{left:auto;right:16px;transform:none;width:112px;grid-template-columns:1fr}#hint{bottom:8px}#nt{position:fixed;top:10px;left:16px;width:calc(50% - 32px);margin:0;padding:5px 10px}}
+#mv{grid-template:auto minmax(0,1fr)/minmax(0,1.4fr) minmax(0,1fr);column-gap:20px}#mv .bar{grid-column:1/-1;padding:6px 0}#pk{max-height:100%;overflow:auto;padding:0 4px 4px}#wl{margin-top:0;gap:5px}#wl select{height:40px}#nx,#nx2{min-height:44px;margin-top:6px}#tint{max-height:100%}#tl{left:auto;right:16px;transform:none;width:112px;grid-template-columns:1fr}#hint{bottom:8px}#tb{position:fixed;top:10px;left:16px;width:calc(50% - 32px);margin:0;z-index:1}#nt{padding:5px 10px}}
 @media(prefers-reduced-motion:reduce){#hint i,#sale.up{animation:none}}
+/* 日本語より文が長い言語で、低い画面に収める */
+@media(max-height:680px) and (min-height:561px){:root:not(:lang(ja)) #menu ol{font-size:12px;line-height:1.45;margin-bottom:8px}:root:not(:lang(ja)) #go{min-height:48px}:root:not(:lang(ja)) #vl{margin:6px 0 4px;font-size:13px}:root:not(:lang(ja)) .cr{margin-top:5px;font-size:12px}}
+@media(max-height:560px){:root:not(:lang(ja)) body.home h1{font-size:min(3.2vw,30px)}:root:not(:lang(ja)) #menu ol{font-size:13px;line-height:1.35;margin-bottom:6px}:root:not(:lang(ja)) .cr{font-size:12px}}

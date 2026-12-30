@@ -1,6 +1,6 @@
 /* 動画づくり。白い紙に Plan→Do→Check→Action を叩きつけ、サイクルの印を回し、まん中から PDCA を生やす。
    Movie.draw(…) は時刻 t の1枚を描くだけ。Movie.record(…) がそれを流しながら録画し、できた Blob を返す。
-   col = { word:[4色], shade:[4色], side:[4色か空], course, rimB, rimW, edge:'white'|'black', text:[4つの単語] } */
+   col = { word:[4色], shade:[4色], side:[4色か空], course, rimB, rimW, edge:[4色], text:[4つの単語] } */
 window.Movie = (() => {
   const WORDS = ['Plan', 'Do', 'Check', 'Action'], LET = ['P', 'D', 'C', 'A'], FONT = '"Dela Gothic One","Hiragino Sans",sans-serif', TAU = Math.PI * 2;
   const HIT = [.55, 1.35, 2.15, 2.95], RING = 3.75, GROW = 4.95, STEP = .22, VOICE = 6.6; // それぞれが始まる秒
@@ -9,6 +9,7 @@ window.Movie = (() => {
   const SLAM = .15; // 紙に当たるまでの秒
   const clamp = x => Math.max(0, Math.min(1, x));
   const light = h => { const n = parseInt(h.slice(1), 16); return (.3 * (n >> 16) + .59 * (n >> 8 & 255) + .11 * (n & 255)) / 255; };
+  const apart = (a, b) => { const [m, n] = [a, b].map(h => parseInt(h.slice(1), 16)); return Math.hypot(...[16, 8, 0].map(s => ((m >> s & 255) - (n >> s & 255)) / 255)) / Math.sqrt(3); }; // 2つの色の遠さ（0〜1）
   const SIZE = { wide: [1280, 720], tall: [720, 1280] };
 
   // 画面の形ごとの置き場所。上から右回りに Plan→Do→Check→Action
@@ -19,7 +20,7 @@ window.Movie = (() => {
   }
 
   // 文字を1つの絵にしておく（影→白いふち→面）。毎回描き直さないので軽い
-  function sprite(text, em, face, shade, side, edge, part) { // edge：文字のふち 'white' か 'black'。 // part：'back'＝影と側面だけ、'front'＝面とふちだけ
+  function sprite(text, em, face, shade, side, edge, part) { // edge＝ふちの色。part：'back'＝影と側面だけ、'front'＝面とふちだけ
     const c = document.createElement('canvas'), x = c.getContext('2d'), f = `400 ${em}px ${FONT}`, d = Math.round(em * .11), dd = side ? Math.round(em * .18) : d; // 側面の色があるときは、側面のさらに奥に影を出す
     x.font = f; const w = Math.ceil(x.measureText(text).width), pad = Math.ceil(em * .16);
     c.width = w + pad * 2 + dd; c.height = Math.ceil(em * 1.12) + pad * 2 + dd;
@@ -29,13 +30,13 @@ window.Movie = (() => {
     if (part !== 'front') for (let k = dd; k > 0; k -= 1.5) { x.fillStyle = x.strokeStyle = side && k <= d ? side : shade; x.strokeText(text, X + k, Y + k); x.fillText(text, X + k, Y + k); }
     if (part === 'back') return { c, w, X, Y, mx: X + w / 2, my: Y - em * .37 };
     // ふちと面の色が近いときは、細い反対色の線で文字の形をはっきりさせる
-    const black = edge === 'black', E = black ? '#111' : '#fff', O = black ? '#fff' : '#111', near = black ? light(face) < .18 : light(face) > .82;
+    const E = edge, O = light(E) < .5 ? '#fff' : '#111', near = apart(face, E) < .18;
     const line = (c, w) => { x.strokeStyle = c; x.lineWidth = em * w; x.strokeText(text, X, Y); };
     if (near) line(O, .1); line(E, .07); if (near) line(O, .025);
     x.fillStyle = face; x.fillText(text, X, Y);
     return { c, w, X, Y, mx: X + w / 2, my: Y - em * .37 };
   }
-  function prepare(shape, col) {
+  function prepare(shape, col, lite) { // lite：1枚だけ見せるときは、波のための1字ずつの絵を作らない
     const [W, H] = SIZE[shape], L = plan(W, H), x = document.createElement('canvas').getContext('2d');
     x.font = `400 ${L.em}px ${FONT}`; const wide = Math.max(...WORDS.map(w => x.measureText(w).width)), em = Math.floor(L.em * Math.min(1, L.fit / wide));
     const g = Math.floor(L.rx * .37), text = col.text || WORDS;
@@ -50,8 +51,8 @@ window.Movie = (() => {
       L.at[i][0] = Math.min(Math.max(L.at[i][0], 14 + half), W - 14 - e * .18 - half); return e;
     });
     // 波のときに使う、単語を1字ずつに分けた絵。影と側面を先に全部置き、その上に面を置くと、1枚絵のときと同じ見た目になる
-    const split = (word, i) => { const e = size[i], a = [col.word[i], col.shade[i], col.side && col.side[i], col.edge]; x.font = `400 ${e}px ${FONT}`; return [...word].map((ch, j) => ({ off: x.measureText(word.slice(0, j + 1)).width - x.measureText(ch).width, back: sprite(ch, e, ...a, 'back'), front: sprite(ch, e, ...a, 'front') })); };
-    return { W, H, L, col, em, chars: text.map(split), words: text.map((w, i) => sprite(w, size[i], col.word[i], col.shade[i], col.side && col.side[i], col.edge)), lets: LET.map((w, i) => sprite(w, g, col.word[i], col.shade[i], col.side && col.side[i], col.edge)) };
+    const split = (word, i) => { const e = size[i], a = [col.word[i], col.shade[i], col.side && col.side[i], col.edge[i]]; x.font = `400 ${e}px ${FONT}`; return [...word].map((ch, j) => ({ off: x.measureText(word.slice(0, j + 1)).width - x.measureText(ch).width, back: sprite(ch, e, ...a, 'back'), front: sprite(ch, e, ...a, 'front') })); };
+    return { W, H, L, col, em, chars: lite ? [] : text.map(split), words: text.map((w, i) => sprite(w, size[i], col.word[i], col.shade[i], col.side && col.side[i], col.edge[i])), lets: LET.map((w, i) => sprite(w, g, col.word[i], col.shade[i], col.side && col.side[i], col.edge[i])) };
   }
   function clear(k) { if (k) [...k.words, ...k.lets, ...k.chars.flat().flatMap(l => [l.back, l.front])].forEach(s => { s.c.width = s.c.height = 0; }); }
 
@@ -181,6 +182,6 @@ window.Movie = (() => {
     }
   }
   // 作る前に見せる、できあがりの1枚
-  function still(cv, shape, col) { const k = prepare(shape, col); cv.width = k.W; cv.height = k.H; draw(cv.getContext('2d', { alpha: false }), k, VOICE); clear(k); }
+  function still(cv, shape, col) { const k = prepare(shape, col, true); cv.width = k.W; cv.height = k.H; draw(cv.getContext('2d', { alpha: false }), k, VOICE); clear(k); }
   return { draw, prepare, clear, record, still, kind, SIZE };
 })();
