@@ -2,6 +2,12 @@
    日本語の一言（js/comment.js）と文句（js/gripe.js）は、別のファイルにある */
 window.LANGS = {
 "ja": {
+  "gifMake": "Gifをつくる",
+  "gifHint": "音なしで繰り返すGifです。",
+  "gifBusy": "Gifを作っています。",
+  "gifReady": "Gifができました（{0} MB）。",
+  "gifError": "Gifを作れませんでした。もう一度お試しください。",
+  "gifCancel": "共有をやめました。Gifはまだ残っています。",
   "settings": "設定",
   "gameQuality": "ゲーム画面の画質",
   "videoQuality": "保存する動画の画質",
@@ -117,6 +123,12 @@ window.LANGS = {
   "gc7": "ゲーム・アクション"
 },
 "en": {
+  "gifMake": "Create Gif",
+  "gifHint": "Silent, looping Gif.",
+  "gifBusy": "Creating Gif…",
+  "gifReady": "Gif ready ({0} MB).",
+  "gifError": "Could not create the Gif. Try again.",
+  "gifCancel": "Sharing cancelled. Your Gif is still here.",
   "settings": "Settings",
   "gameQuality": "Game quality",
   "videoQuality": "Video export quality",
@@ -323,6 +335,12 @@ window.LANGS = {
   "I15": "Keep this form and add one more lap."
 },
 "es": {
+  "gifMake": "Crear Gif",
+  "gifHint": "Gif en bucle sin sonido.",
+  "gifBusy": "Creando el Gif…",
+  "gifReady": "Gif listo ({0} MB).",
+  "gifError": "No se pudo crear el Gif. Inténtalo de nuevo.",
+  "gifCancel": "Se canceló el envío. El Gif sigue aquí.",
   "settings": "Ajustes",
   "gameQuality": "Calidad del juego",
   "videoQuality": "Calidad del vídeo guardado",
@@ -529,6 +547,12 @@ window.LANGS = {
   "I15": "Mantén esta forma y suma una vuelta más."
 },
 "pt-BR": {
+  "gifMake": "Criar Gif",
+  "gifHint": "Gif em loop sem som.",
+  "gifBusy": "Criando Gif…",
+  "gifReady": "Gif pronto ({0} MB).",
+  "gifError": "Não foi possível criar o Gif. Tente novamente.",
+  "gifCancel": "Envio cancelado. O Gif continua aqui.",
   "settings": "Ajustes",
   "gameQuality": "Qualidade do jogo",
   "videoQuality": "Qualidade do vídeo salvo",
@@ -735,6 +759,12 @@ window.LANGS = {
   "I15": "Mantenha essa forma e some mais uma volta."
 },
 "zh-CN": {
+  "gifMake": "制作 Gif",
+  "gifHint": "无声循环播放的 Gif。",
+  "gifBusy": "正在制作 Gif…",
+  "gifReady": "Gif 已生成（{0} MB）。",
+  "gifError": "无法制作 Gif，请重试。",
+  "gifCancel": "已取消分享，Gif 仍然保留。",
   "settings": "设置",
   "gameQuality": "游戏画质",
   "videoQuality": "导出视频画质",
@@ -941,6 +971,12 @@ window.LANGS = {
   "I15": "保持这个状态，再多跑一圈。"
 },
 "zh-TW": {
+  "gifMake": "製作 Gif",
+  "gifHint": "無聲循環播放的 Gif。",
+  "gifBusy": "正在製作 Gif…",
+  "gifReady": "Gif 已完成（{0} MB）。",
+  "gifError": "無法製作 Gif，請重試。",
+  "gifCancel": "已取消分享，Gif 仍然保留。",
   "settings": "設定",
   "gameQuality": "遊戲畫質",
   "videoQuality": "匯出影片畫質",
@@ -1147,6 +1183,12 @@ window.LANGS = {
   "I15": "保持這個狀態，再多跑一圈。"
 },
 "fr": {
+  "gifMake": "Créer un Gif",
+  "gifHint": "Gif en boucle sans son.",
+  "gifBusy": "Création du Gif…",
+  "gifReady": "Gif prêt ({0} Mo).",
+  "gifError": "Échec de la création du Gif. Réessayez.",
+  "gifCancel": "Partage annulé. Le Gif reste disponible.",
   "settings": "Réglages",
   "gameQuality": "Qualité du jeu",
   "videoQuality": "Qualité de la vidéo exportée",
@@ -1353,6 +1395,12 @@ window.LANGS = {
   "I15": "Gardez cette forme et ajoutez un tour."
 },
 "de": {
+  "gifMake": "Gif erstellen",
+  "gifHint": "Gif in Endlosschleife ohne Ton.",
+  "gifBusy": "Gif wird erstellt…",
+  "gifReady": "Gif fertig ({0} MB).",
+  "gifError": "Gif konnte nicht erstellt werden. Bitte erneut versuchen.",
+  "gifCancel": "Teilen abgebrochen. Das Gif ist noch da.",
   "settings": "Einstellungen",
   "gameQuality": "Grafikqualität",
   "videoQuality": "Videoqualität beim Speichern",
@@ -1559,6 +1607,12 @@ window.LANGS = {
   "I15": "Halte diese Form und leg noch eine Runde drauf."
 },
 "it": {
+  "gifMake": "Crea Gif",
+  "gifHint": "Gif in loop senza audio.",
+  "gifBusy": "Creazione del Gif…",
+  "gifReady": "Gif pronto ({0} MB).",
+  "gifError": "Creazione del Gif non riuscita. Riprova.",
+  "gifCancel": "Condivisione annullata. Il Gif è ancora qui.",
   "settings": "Impostazioni",
   "gameQuality": "Qualità del gioco",
   "videoQuality": "Qualità del video salvato",
@@ -1765,6 +1819,12 @@ window.LANGS = {
   "I15": "Mantieni questa forma e aggiungi un altro giro."
 },
 "ko": {
+  "gifMake": "Gif 만들기",
+  "gifHint": "소리 없이 반복되는 Gif입니다.",
+  "gifBusy": "Gif를 만드는 중입니다.",
+  "gifReady": "Gif 완성 ({0} MB).",
+  "gifError": "Gif를 만들 수 없습니다. 다시 시도하세요.",
+  "gifCancel": "공유를 취소했습니다. Gif는 그대로 남아 있습니다.",
   "settings": "설정",
   "gameQuality": "게임 화질",
   "videoQuality": "저장할 동영상 화질",
@@ -1971,6 +2031,12 @@ window.LANGS = {
   "I15": "이 모습을 지키며 한 바퀴 더 늘려라."
 },
 "ru": {
+  "gifMake": "Создать Gif",
+  "gifHint": "Зацикленный Gif без звука.",
+  "gifBusy": "Создаём Gif…",
+  "gifReady": "Gif готов ({0} МБ).",
+  "gifError": "Не удалось создать Gif. Попробуйте ещё раз.",
+  "gifCancel": "Отправка отменена. Gif по-прежнему доступен.",
   "settings": "Настройки",
   "gameQuality": "Качество графики",
   "videoQuality": "Качество сохранённого видео",
@@ -2177,6 +2243,12 @@ window.LANGS = {
   "I15": "Держите эту форму и добавьте ещё круг."
 },
 "id": {
+  "gifMake": "Buat Gif",
+  "gifHint": "Gif berulang tanpa suara.",
+  "gifBusy": "Membuat Gif…",
+  "gifReady": "Gif siap ({0} MB).",
+  "gifError": "Gagal membuat Gif. Coba lagi.",
+  "gifCancel": "Berbagi dibatalkan. Gif masih tersedia.",
   "settings": "Pengaturan",
   "gameQuality": "Kualitas grafis",
   "videoQuality": "Kualitas video tersimpan",
@@ -2383,6 +2455,12 @@ window.LANGS = {
   "I15": "Pertahankan ini, dan tambah satu putaran lagi."
 },
 "tr": {
+  "gifMake": "Gif oluştur",
+  "gifHint": "Sessiz, döngülü Gif.",
+  "gifBusy": "Gif oluşturuluyor…",
+  "gifReady": "Gif hazır ({0} MB).",
+  "gifError": "Gif oluşturulamadı. Tekrar dene.",
+  "gifCancel": "Paylaşım iptal edildi. Gif hâlâ burada.",
   "settings": "Ayarlar",
   "gameQuality": "Grafik kalitesi",
   "videoQuality": "Kaydedilen video kalitesi",
@@ -2589,6 +2667,12 @@ window.LANGS = {
   "I15": "Bu düzeni koru, bir tur daha ekle."
 },
 "vi": {
+  "gifMake": "Tạo Gif",
+  "gifHint": "Gif lặp lại, không có âm thanh.",
+  "gifBusy": "Đang tạo Gif…",
+  "gifReady": "Đã tạo Gif ({0} MB).",
+  "gifError": "Không tạo được Gif. Hãy thử lại.",
+  "gifCancel": "Đã hủy chia sẻ. Gif vẫn còn ở đây.",
   "settings": "Cài đặt",
   "gameQuality": "Chất lượng đồ họa",
   "videoQuality": "Chất lượng video đã lưu",
@@ -2795,6 +2879,12 @@ window.LANGS = {
   "I15": "Giữ vững phong độ này và thêm một vòng nữa."
 },
 "th": {
+  "gifMake": "สร้าง Gif",
+  "gifHint": "Gif เล่นวนซ้ำโดยไม่มีเสียง",
+  "gifBusy": "กำลังสร้าง Gif…",
+  "gifReady": "Gif พร้อมแล้ว ({0} MB)",
+  "gifError": "ไม่สามารถสร้าง Gif ได้ โปรดลองอีกครั้ง",
+  "gifCancel": "ยกเลิกการแชร์แล้ว Gif ยังอยู่ที่นี่",
   "settings": "ตั้งค่า",
   "gameQuality": "คุณภาพกราฟิก",
   "videoQuality": "คุณภาพวิดีโอที่บันทึก",

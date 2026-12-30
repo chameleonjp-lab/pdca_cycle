@@ -22,7 +22,7 @@ async function page({gl=false, reject='', bad=false, silent=false, delay=false}=
       const get=HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext=function(key,...args){ return key.includes('webgl')?null:get.call(this,key,...args); };
     }
-    if(silent) window.AudioContext=window.OfflineAudioContext=undefined;
+    if(silent) window.AudioContext=window.OfflineAudioContext=window.MediaRecorder=undefined;
     if(bad) {
       sessionStorage.setItem('pdca-run', JSON.stringify({t:Date.now(),S:{ver:5}}));
       localStorage.setItem('pdca-lang','invalid');
@@ -60,6 +60,14 @@ async function ready(p,view) {
   assert(values.every((v,i)=>v>=0&&v<=100&&(!i||v>=values[i-1])));
   assert.deepEqual(p.errors,[]);
 }
+async function choose(p,where,value) {
+  await p.click(where);
+  const list = await p.locator('#formatList button').evaluateAll(nodes=>nodes.map(b=>b.textContent));
+  assert.deepEqual(list,['Gif','240p','360p','480p','720p','1080p','自動 (360p)']);
+  assert.equal(await p.locator('#formatList [aria-pressed=true]').count(),1);
+  await p.click('#formatList button[value="'+value+'"]');
+  assert(!await p.isVisible('#formats'));
+}
 async function qualityChecks() {
   const p=await page();
   await ready(p,'2d');
@@ -71,19 +79,30 @@ async function qualityChecks() {
     await p.selectOption('#gameQuality',game);
     assert(await p.evaluate(d=>stage.querySelector('canvas').width===Math.round(stage.clientWidth*d),scale));
   }
-  await p.selectOption('#videoQuality','1080');
+  await p.click('#videoQuality');await p.keyboard.press('Escape');
+  assert(await p.isVisible('#qualitySettings'));
+  assert.deepEqual(await settings(),['high','720','720']);
+  await choose(p,'#videoQuality','1080');
   await p.click('#settingsDone');
   await p.reload(); await ready(p,'2d');
   assert.deepEqual(await settings(),['high','1080','1080']);
   await p.click('#toMovie'); await p.click('#nx'); await p.click('#nx2');
   assert.deepEqual(await dims(),[1920,1080]);
-  for (const [value,w,h] of [['720',1280,720],['480',854,480],['1080',1920,1080]]) {
-    await p.selectOption('#exportQuality',value);
+  for (const [value,w,h] of [['gif',256,144],['240',426,240],['360',640,360],
+      ['480',854,480],['720',1280,720],['1080',1920,1080],['auto',640,360]]) {
+    await choose(p,'#exportQuality',value);
     assert.deepEqual(await settings(),['high',value,value]);
     await p.click('#s-wide');assert.deepEqual(await dims(),[w,h]);
     await p.click('#s-tall');assert.deepEqual(await dims(),[h,w]);
   }
+  await p.setViewportSize({width:568,height:320});
+  await p.waitForFunction(()=>mcv.width===240&&mcv.height===426);
+  assert.equal(await p.textContent('#exportQuality'),'自動 (240p)');
   await p.click('#mvHome');
+  await p.setViewportSize({width:390,height:844});
+  await p.reload();await ready(p,'2d');
+  assert.deepEqual(await settings(),['high','auto','auto']);
+  assert.equal(await p.textContent('#videoQuality'),'自動 (360p)');
   await p.evaluate(()=>localStorage.setItem('pdca-quality-v1','{"game":"invalid","video":"0"}'));
   await p.reload(); await ready(p,'2d');
   assert.deepEqual(await settings(),['auto','720','720']);
@@ -99,7 +118,31 @@ async function checks() {
   await p.click('#reload');await ready(p,'2d');
   await p.click('#toMovie'); await p.click('#nx'); await p.click('#nx2');
   assert(await p.isDisabled('#mk'));assert.deepEqual(p.errors,[]);
-  await p.close(); console.log('missing file, retry, unavailable audio OK');
+  // 音声と動画録画が使えなくても、Gifだけは完成し、正しいファイルを共有できる。
+  await choose(p,'#exportQuality','gif');
+  await p.click('#mk');await p.click('#mvBack');
+  await p.click('#nx2');await p.waitForFunction(()=>!mk.disabled);
+  assert(!await p.isVisible('#gifPreview'));
+  await p.click('#mk');await p.waitForFunction(()=>gifPreview.naturalWidth===256 && !gifPreview.hidden,null,{timeout:90000});
+  const info=await p.evaluate(async()=>{
+    const blob=await (await fetch(gifPreview.src)).blob();
+    const buf=new Uint8Array(await blob.arrayBuffer());
+    return [blob.type,blob.size,buf[buf.length-1],String.fromCharCode(...buf.slice(0,6)),gifPreview.naturalHeight,
+      String.fromCharCode(...buf.slice(784,795)),buf[797],buf[798]];
+  });
+  assert(info[1]>0&&info[1]<=4500000);
+  assert.deepEqual(info,['image/gif',info[1],59,'GIF89a',144,'NETSCAPE2.0',0,0]);
+  await p.evaluate(()=>{
+    Object.defineProperty(navigator,'canShare',{value:()=>true});
+    Object.defineProperty(navigator,'share',{value:({files:[file]})=>{window.shared=[file.name,file.type,file.size];}});
+  });
+  await p.click('#sv2');
+  assert.deepEqual(await p.evaluate(()=>window.shared),['pdca-cycle.gif','image/gif',info[1]]);
+  await p.click('#rm');
+  assert(await p.isHidden('#gifPreview'));
+  assert.equal(await p.getAttribute('#gifPreview','src'),null);
+  assert.deepEqual(p.errors,[]);
+  await p.close(); console.log('retry, silent Gif, cancel, loop, native share and cleanup OK');
   p=await page({gl:true,reject:'vendor/three.min.js',silent:true});
   await ready(p,'2d'); await p.close();
   p=await page({delay:true,bad:true});

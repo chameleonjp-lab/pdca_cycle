@@ -14,10 +14,18 @@ window.Movie = (() => {
 
   // 位置・動きは720p基準で共通にし、描画先と文字の解像度だけを変える。
   const outputs = {
+    gif: {width:256, height:144, density:1},
+    240: {width:426, height:240, density:1, bitrate:700000},
+    360: {width:640, height:360, density:1, bitrate:1.5e6},
     480: {width:854, height:480, density:1, bitrate:3e6},
     720: {width:1280, height:720, density:1, bitrate:6e6},
     1080: {width:1920, height:1080, density:1.5, bitrate:12e6}
   };
+  const levels = Object.keys(outputs).filter(value => value !== 'gif').sort((a,b) => a-b);
+  function autoQuality() {
+    const short = Math.min(innerWidth, innerHeight);
+    return levels.filter(value => Number(value) <= short).pop() || levels[0];
+  }
   function setOutput(canvas, shape, {width,height}) {
     canvas.width = shape === 'tall' ? height : width;
     canvas.height = shape === 'tall' ? width : height;
@@ -342,5 +350,23 @@ window.Movie = (() => {
       draw(cv.getContext('2d', { alpha: false }), k, VOICE);
     } finally { clear(k); }
   }
-  return { draw, layout, prepare, clear, record, still, kind, SIZE };
+  // 音声や録画機能がない端末でも、動画と同じ演出を一定の時間刻みで生成する。
+  async function gif({shape,col,tick,alive}) {
+    const k=prepare(shape,col), cv=document.createElement('canvas');
+    const width=shape==='tall' ? outputs.gif.height : outputs.gif.width;
+    const height=shape==='tall' ? outputs.gif.width : outputs.gif.height;
+    try {
+      cv.width=width*3; cv.height=height*3;
+      const x=cv.getContext('2d',{alpha:false,willReadFrequently:true});
+      k.wave=VOICE+1.1;
+      const seconds=k.wave+WAVE+BEAT*3+TAIL+REST;
+      const render=t=>{
+        // 動画冒頭の無音の白紙部分には完成形を見せ、投稿の先頭画像も読めるようにする。
+        draw(x,k,t < HIT[0] ? seconds+t : t);
+        return cv;
+      };
+      return await PdcaGif.encode({width,height,col,render,seconds,alive,tick});
+    } finally { clear(k); cv.width=cv.height=0; }
+  }
+  return { draw, layout, prepare, clear, record, still, kind, gif, levels, autoQuality, SIZE };
 })();
