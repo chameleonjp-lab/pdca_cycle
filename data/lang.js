@@ -2,6 +2,13 @@
    日本語の一言（js/comment.js）と文句（js/gripe.js）は、別のファイルにある */
 window.LANGS = {
 "ja": {
+  "settings": "設定",
+  "gameQuality": "ゲーム画面の画質",
+  "videoQuality": "保存する動画の画質",
+  "qAuto": "自動",
+  "qLow": "低",
+  "qNormal": "標準",
+  "qHigh": "高",
   "home": "ホーム",
   "title": "PDCAサイクルを|回そう",
   "on": "音あり",
@@ -110,6 +117,13 @@ window.LANGS = {
   "gc7": "ゲーム・アクション"
 },
 "en": {
+  "settings": "Settings",
+  "gameQuality": "Game quality",
+  "videoQuality": "Video export quality",
+  "qAuto": "Auto",
+  "qLow": "Low",
+  "qNormal": "Standard",
+  "qHigh": "High",
   "home": "Home",
   "title": "Keep the PDCA|Cycle Turning",
   "on": "Sound on",
@@ -309,6 +323,13 @@ window.LANGS = {
   "I15": "Keep this form and add one more lap."
 },
 "es": {
+  "settings": "Ajustes",
+  "gameQuality": "Calidad del juego",
+  "videoQuality": "Calidad del vídeo guardado",
+  "qAuto": "Auto",
+  "qLow": "Baja",
+  "qNormal": "Normal",
+  "qHigh": "Alta",
   "home": "Inicio",
   "title": "Que no pare|el ciclo PDCA",
   "on": "Con sonido",
@@ -508,6 +529,13 @@ window.LANGS = {
   "I15": "Mantén esta forma y suma una vuelta más."
 },
 "pt-BR": {
+  "settings": "Ajustes",
+  "gameQuality": "Qualidade do jogo",
+  "videoQuality": "Qualidade do vídeo salvo",
+  "qAuto": "Automática",
+  "qLow": "Baixa",
+  "qNormal": "Normal",
+  "qHigh": "Alta",
   "home": "Início",
   "title": "Faça o ciclo|PDCA girar",
   "on": "Com som",
@@ -707,6 +735,13 @@ window.LANGS = {
   "I15": "Mantenha essa forma e some mais uma volta."
 },
 "zh-CN": {
+  "settings": "设置",
+  "gameQuality": "游戏画质",
+  "videoQuality": "导出视频画质",
+  "qAuto": "自动",
+  "qLow": "低",
+  "qNormal": "标准",
+  "qHigh": "高",
   "home": "主页",
   "title": "让PDCA|循环转起来",
   "on": "声音开",
@@ -906,6 +941,13 @@ window.LANGS = {
   "I15": "保持这个状态，再多跑一圈。"
 },
 "zh-TW": {
+  "settings": "設定",
+  "gameQuality": "遊戲畫質",
+  "videoQuality": "匯出影片畫質",
+  "qAuto": "自動",
+  "qLow": "低",
+  "qNormal": "標準",
+  "qHigh": "高",
   "home": "首頁",
   "title": "讓PDCA|循環轉起來",
   "on": "聲音開",
@@ -1105,6 +1147,13 @@ window.LANGS = {
   "I15": "保持這個狀態，再多跑一圈。"
 },
 "fr": {
+  "settings": "Réglages",
+  "gameQuality": "Qualité du jeu",
+  "videoQuality": "Qualité de la vidéo exportée",
+  "qAuto": "Auto",
+  "qLow": "Basse",
+  "qNormal": "Standard",
+  "qHigh": "Haute",
   "home": "Accueil",
   "title": "Faites tourner|le cycle PDCA",
   "on": "Son activé",
@@ -1304,6 +1353,13 @@ window.LANGS = {
   "I15": "Gardez cette forme et ajoutez un tour."
 },
 "de": {
+  "settings": "Einstellungen",
+  "gameQuality": "Grafikqualität",
+  "videoQuality": "Videoqualität beim Speichern",
+  "qAuto": "Automatisch",
+  "qLow": "Niedrig",
+  "qNormal": "Standard",
+  "qHigh": "Hoch",
   "home": "Start",
   "title": "Halte den PDCA-|Zyklus am Laufen",
   "on": "Ton an",
@@ -1503,6 +1559,13 @@ window.LANGS = {
   "I15": "Halte diese Form und leg noch eine Runde drauf."
 },
 "it": {
+  "settings": "Impostazioni",
+  "gameQuality": "Qualità del gioco",
+  "videoQuality": "Qualità del video salvato",
+  "qAuto": "Automatica",
+  "qLow": "Bassa",
+  "qNormal": "Standard",
+  "qHigh": "Alta",
   "home": "Home",
   "title": "Fai girare|il ciclo PDCA",
   "on": "Audio sì",
@@ -1702,6 +1765,13 @@ window.LANGS = {
   "I15": "Mantieni questa forma e aggiungi un altro giro."
 },
 "ko": {
+  "settings": "설정",
+  "gameQuality": "게임 화질",
+  "videoQuality": "저장할 동영상 화질",
+  "qAuto": "자동",
+  "qLow": "낮음",
+  "qNormal": "표준",
+  "qHigh": "높음",
   "home": "홈",
   "title": "PDCA 사이클을|돌리자",
   "on": "소리 켜짐",
@@ -1901,6 +1971,13 @@ window.LANGS = {
   "I15": "이 모습을 지키며 한 바퀴 더 늘려라."
 },
 "ru": {
+  "settings": "Настройки",
+  "gameQuality": "Качество графики",
+  "videoQuality": "Качество сохранённого видео",
+  "qAuto": "Авто",
+  "qLow": "Низкое",
+  "qNormal": "Среднее",
+  "qHigh": "Высокое",
   "home": "Домой",
   "title": "Крутите|цикл PDCA",
   "on": "Звук вкл.",
@@ -2100,6 +2177,13 @@ window.LANGS = {
   "I15": "Держите эту форму и добавьте ещё круг."
 },
 "id": {
+  "settings": "Pengaturan",
+  "gameQuality": "Kualitas grafis",
+  "videoQuality": "Kualitas video tersimpan",
+  "qAuto": "Otomatis",
+  "qLow": "Rendah",
+  "qNormal": "Standar",
+  "qHigh": "Tinggi",
   "home": "Beranda",
   "title": "Putar Terus|Siklus PDCA",
   "on": "Suara nyala",
@@ -2299,6 +2383,13 @@ window.LANGS = {
   "I15": "Pertahankan ini, dan tambah satu putaran lagi."
 },
 "tr": {
+  "settings": "Ayarlar",
+  "gameQuality": "Grafik kalitesi",
+  "videoQuality": "Kaydedilen video kalitesi",
+  "qAuto": "Otomatik",
+  "qLow": "Düşük",
+  "qNormal": "Standart",
+  "qHigh": "Yüksek",
   "home": "Ana sayfa",
   "title": "PDCA Döngüsünü|Döndür",
   "on": "Ses açık",
@@ -2498,6 +2589,13 @@ window.LANGS = {
   "I15": "Bu düzeni koru, bir tur daha ekle."
 },
 "vi": {
+  "settings": "Cài đặt",
+  "gameQuality": "Chất lượng đồ họa",
+  "videoQuality": "Chất lượng video đã lưu",
+  "qAuto": "Tự động",
+  "qLow": "Thấp",
+  "qNormal": "Tiêu chuẩn",
+  "qHigh": "Cao",
   "home": "Trang chủ",
   "title": "Hãy quay|vòng PDCA",
   "on": "Bật tiếng",
@@ -2697,6 +2795,13 @@ window.LANGS = {
   "I15": "Giữ vững phong độ này và thêm một vòng nữa."
 },
 "th": {
+  "settings": "ตั้งค่า",
+  "gameQuality": "คุณภาพกราฟิก",
+  "videoQuality": "คุณภาพวิดีโอที่บันทึก",
+  "qAuto": "อัตโนมัติ",
+  "qLow": "ต่ำ",
+  "qNormal": "มาตรฐาน",
+  "qHigh": "สูง",
   "home": "หน้าแรก",
   "title": "หมุนวงจร|PDCA กันเถอะ",
   "on": "เปิดเสียง",

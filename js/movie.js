@@ -12,29 +12,42 @@ window.Movie = (() => {
   const apart = (a, b) => { const [m, n] = [a, b].map(h => parseInt(h.slice(1), 16)); return Math.hypot(...[16, 8, 0].map(s => ((m >> s & 255) - (n >> s & 255)) / 255)) / Math.sqrt(3); }; // 2つの色の遠さ（0〜1）
   const SIZE = { wide: [1280, 720], tall: [720, 1280] };
 
+  // 位置・動きは720p基準で共通にし、描画先と文字の解像度だけを変える。
+  const outputs = {
+    480: {width:854, height:480, density:1, bitrate:3e6},
+    720: {width:1280, height:720, density:1, bitrate:6e6},
+    1080: {width:1920, height:1080, density:1.5, bitrate:12e6}
+  };
+  function setOutput(canvas, shape, {width,height}) {
+    canvas.width = shape === 'tall' ? height : width;
+    canvas.height = shape === 'tall' ? width : height;
+  }
+
   // 画面の形ごとの置き場所。上から右回りに Plan→Do→Check→Action
   function plan(W, H) {
     return W > H
-      ? { cx: 640, cy: 360, rx: 222, ry: 138, em: 100, size: [1.12, 1.6, 1.05, .98], at: [[640, 100], [1062, 360], [640, 614], [206, 360]], tilt: [-.04, .05, -.03, .04], fit: 320, cap: [1.2, 1.6, 1.1, 1.5], max: [620, 335, 620, 335] }
-      : { cx: 360, cy: 640, rx: 290, ry: 176, em: 132, size: [1.08, 1.3, .95, .98], at: [[244, 170], [508, 346], [420, 934], [330, 1108]], tilt: [-.05, .05, -.04, .04], fit: 540, cap: [1.15, 1.3, 1.05, 1.05], max: [590, 590, 590, 590] };
+      ? { cx: 640, cy: 360, rx: 222, ry: 138, em: 100, size: [1.12, 1.6, 1.05, .98], at: [[640, 100], [1062, 360], [640, 614], [206, 360]], tilt: [-.04, .05, -.03, .04], fit: 320, max: [620, 300, 620, 300] }
+      : { cx: 360, cy: 664, rx: 290, ry: 146, em: 132, size: [1.08, 1.3, .95, .98], at: [[244, 114], [508, 334], [420, 954], [330, 1162]], tilt: [-.05, .05, -.04, .04], fit: 540, max: [590, 590, 590, 590] };
   }
 
   // 文字を1つの絵にしておく（影→白いふち→面）。毎回描き直さないので軽い
-  function sprite(text, em, face, shade, side, edge, part) { // edge＝ふちの色。part：'back'＝影と側面だけ、'front'＝面とふちだけ
+  function sprite(text, em, face, shade, side, edge, part, density) { // edge＝ふちの色。part：'back'＝影と側面だけ、'front'＝面とふちだけ
     const c = document.createElement('canvas'), x = c.getContext('2d'), f = `400 ${em}px ${FONT}`, d = Math.round(em * .11), dd = side ? Math.round(em * .18) : d; // 側面の色があるときは、側面のさらに奥に影を出す
     x.font = f; const w = Math.ceil(x.measureText(text).width), pad = Math.ceil(em * .16);
-    c.width = w + pad * 2 + dd; c.height = Math.ceil(em * 1.12) + pad * 2 + dd;
+    c.width = Math.ceil((w + pad * 2 + dd) * density);
+    c.height = Math.ceil((Math.ceil(em * 1.12) + pad * 2 + dd) * density);
+    x.scale(density,density);
     x.font = f; x.textBaseline = 'alphabetic'; x.lineJoin = 'round';
     const X = pad, Y = pad + em * .92;
     x.lineWidth = em * .07;
     if (part !== 'front') for (let k = dd; k > 0; k -= 1.5) { x.fillStyle = x.strokeStyle = side && k <= d ? side : shade; x.strokeText(text, X + k, Y + k); x.fillText(text, X + k, Y + k); }
-    if (part === 'back') return { c, w, X, Y, mx: X + w / 2, my: Y - em * .37 };
+    if (part === 'back') return { c, w, X, Y, mx: X + w / 2, my: Y - em * .37, density };
     // ふちと面の色が近いときは、細い反対色の線で文字の形をはっきりさせる
     const E = edge, O = light(E) < .5 ? '#fff' : '#111', near = apart(face, E) < .18;
     const line = (c, w) => { x.strokeStyle = c; x.lineWidth = em * w; x.strokeText(text, X, Y); };
     if (near) line(O, .1); line(E, .07); if (near) line(O, .025);
     x.fillStyle = face; x.fillText(text, X, Y);
-    return { c, w, X, Y, mx: X + w / 2, my: Y - em * .37 };
+    return { c, w, X, Y, mx: X + w / 2, my: Y - em * .37, density };
   }
   // 先頭だけ15%大きく保つ。横幅を超えるときは2字目以降だけ縮める。
   const INITIAL = 1.15;
@@ -44,42 +57,59 @@ window.Movie = (() => {
     const unit = word => [...word].reduce((n, ch) => n + x.measureText(ch).width, 0) / 100;
     const em = Math.floor(Math.min(L.em, L.fit / Math.max(...WORDS.map(unit))));
     const tall = H > W;
-    if (!tall && [1,3].some(i => text[i] !== WORDS[i] && L.max[i] / unit(text[i]) < 62)) {
-      Object.assign(L, { corner:true, at:[[322,104],[958,104],[958,618],[322,618]],
-        max:[570,570,570,570], cap:[1.1,1.1,1.1,1.1], tilt:[-.03,.03,-.03,.03] });
+    // 先頭の大きさは基本の4語と画面の向きだけで決める。配置が変わっても同じ。
+    const sizes = L.size.map(scale => Math.floor(em * scale));
+    const cramped = i => {
+      const room = L.max[i] - unit(text[i][0]) * sizes[i] * INITIAL;
+      return text[i] !== WORDS[i] && room < unit(text[i].slice(1)) * sizes[i] * .68;
+    };
+    if (!tall && [1,3].some(cramped)) {
+      Object.assign(L, { corner:true, cy:380, ry:112, at:[[322,104],[958,122],[958,608],[322,608]],
+        max:[555,555,555,555], tilt:[-.03,.03,-.03,.03] });
     }
+    // 矢印や隣の単語に重ならない縦の範囲。影とジャンプもここに収める。
+    const rows = tall ? [[7,202],[210,465],[862,1056],[1064,1273]] :
+      L.corner ? [[7,230],[7,230],[532,713],[532,713]] :
+      [[7,188],[7,713],[535,713],[7,713]];
     const words = text.map((word, i) => {
-      const original = word === WORDS[i] && !L.corner;
-      const low = tall && i < 2 && /[gjpqy]/.test(word.slice(1));
-      const e = original ? Math.floor(em * L.size[i]) :
-        Math.floor(Math.min(em * (low ? 1 : L.cap[i]), L.max[i] / unit(word)));
-      const initial = e * INITIAL;
-      const available = L.max[i] - unit(word[0]) * initial;
-      let rest = Math.min(e, Math.floor(available / unit(word.slice(1))));
-      // ブラウザが文字幅を丸める場合も実測で合わせる。
-      let width, glyphs;
-      do {
-        width = 0;
-        glyphs = [...word].map((ch,j) => {
-          const size = j ? rest : initial, off = width;
+      const e = sizes[i], initial = e * INITIAL, baseline = e * .42;
+      const [top,bottom] = rows[i], at = L.at[i], tilt = L.tilt[i];
+      const sin = Math.sin(tilt), cos = Math.cos(tilt);
+      // 登録単語は1文字ずつ描くので、文字幅と影を実測して合計する。
+      function measure(rest) {
+        let w = 0;
+        const glyphs = [...word].map((ch,j) => {
+          const size = j ? rest : initial, off = w;
           x.font = '400 ' + size + 'px ' + FONT;
-          const m = x.measureText(ch);
-          width += m.width;
-          return { ch, size, off, ascent:m.actualBoundingBoxAscent || .9 * size };
+          const m = x.measureText(ch), edge = size * .05 + 1, shade = size * .18 + 1;
+          w += m.width;
+          return { ch, size, off, left:off - m.actualBoundingBoxLeft - edge,
+            right:off + m.actualBoundingBoxRight + edge + shade,
+            up:m.actualBoundingBoxAscent + edge, down:m.actualBoundingBoxDescent + edge + shade };
         });
-        if (width <= L.max[i] || rest <= 1) break;
-        rest--;
-      } while (true);
-      const pad = initial * .11 + 12, half = width * .5;
-      const at = L.at[i];
+        let y0 = Infinity, y1 = -Infinity;
+        for (const g of glyphs) {
+          const a = (g.left - w/2) * sin, b = (g.right - w/2) * sin;
+          y0 = Math.min(y0, Math.min(a,b) + (baseline - g.up * 1.1) * cos);
+          y1 = Math.max(y1, Math.max(a,b) + (baseline + g.down) * cos);
+        }
+        return {glyphs,w,baseline,initial,rest,e,y0,y1};
+      }
+      const fits = m => m.w <= L.max[i] && m.y1 - m.y0 + 5 <= bottom - top;
+      let result = measure(e);
+      if (!fits(result)) {
+        let lo = 1, hi = e;
+        while (hi - lo > 1) {
+          const mid = Math.floor((lo + hi) / 2);
+          if (fits(measure(mid))) lo = mid; else hi = mid;
+        }
+        result = measure(lo);
+      }
+      const pad = initial * .11 + 12, half = result.w / 2;
       at[0] = Math.max(pad + half, Math.min(at[0], W - pad - half - initial * .18));
-      if (low) at[1] -= i ? e * .14 : e * .2;
-      const baseline = e * .42;
-      // 上端の文字は跳ねる量を制限。先頭のサイズを変えず、回転中も余白を残す。
-      const rise = Math.min(...glyphs.map(g => at[1] + baseline - (g.ascent + g.size * .07) * 1.1
-        - Math.abs(L.tilt[i]) * (half + initial * .25) - 9));
-      const jump = Math.max(0, Math.min(em * (tall ? .30 : .42), rise));
-      return { glyphs, w:width, baseline, jump, initial, rest, e };
+      at[1] = Math.min(bottom - result.y1, Math.max(at[1], top - result.y0 + 12));
+      result.jump = Math.max(0, Math.min(em * (tall ? .30 : .42), at[1] + result.y0 - top - 1));
+      return result;
     });
     x.canvas.width = x.canvas.height = 0;
     return {W,H,L,em,words};
@@ -90,23 +120,24 @@ window.Movie = (() => {
       x.save();
       x.translate(l.off - word.w / 2 + g.w / 2, word.baseline - u * word.jump);
       x.scale(1 - u * .04, 1 + u * .1);
-      x.drawImage(g.c, -g.mx, -g.Y);
+      x.drawImage(g.c, -g.mx, -g.Y, g.c.width / g.density, g.c.height / g.density);
       x.restore();
     });
   }
-  function prepare(shape, col, lite) {
+  function prepare(shape, col, lite, density = 1) {
     const k = layout(shape, col.text || WORDS);
     k.col = col;
-    k.lets = LET.map((w,i) => sprite(w, Math.floor(k.L.rx * .37), col.word[i], col.shade[i], col.side?.[i], col.edge[i]));
+    k.lets = LET.map((w,i) => sprite(w, Math.floor(k.L.rx * .37), col.word[i], col.shade[i], col.side?.[i], col.edge[i], null, density));
     k.chars = k.words.map((word,i) => {
       const colors = [col.word[i], col.shade[i], col.side?.[i], col.edge[i]];
       const chars = word.glyphs.map(({ch,size,off}) => ({ off,
-        back:sprite(ch,size,...colors,'back'), front:sprite(ch,size,...colors,'front') }));
+        back:sprite(ch,size,...colors,'back',density), front:sprite(ch,size,...colors,'front',density) }));
       // 静止画もジャンプも同一の文字・基準線を使う。
       const c = word.c = document.createElement('canvas'), ctx = c.getContext('2d');
       word.mx = Math.ceil(word.w / 2 + word.initial * .45);
       word.my = Math.ceil(word.initial);
-      c.width = word.mx * 2; c.height = word.my * 2;
+      c.width = word.mx * 2 * density; c.height = word.my * 2 * density;
+      ctx.scale(density,density);
       ctx.translate(word.mx,word.my);
       drawWord(ctx,word,chars);
       if (!lite) return chars;
@@ -170,21 +201,43 @@ window.Movie = (() => {
         x.save(); x.globalAlpha = 1 - p; x.fillStyle = '#111'; for (let j = 0; j < 7; j++) { const a = Math.PI * (1.1 + .8 * rnd(i, j)), r = l.w * (.2 + p * (.4 + rnd(j, i) * .5)); x.beginPath(); x.arc(X + l.w / 2 + Math.cos(a) * r, base + Math.sin(a) * r * .5, 3 * (1 - p) + 1, 0, TAU); x.fill(); } x.restore();
         const q = k.wave ? hop(k, i, t + GROW) : 0, up = Math.sin(q * Math.PI), ease = q * q * (3 - 2 * q), c = q ? Math.cos(ease * TAU) : 1;
         if (q) { x.save(); x.globalAlpha = .16 * (1 - up * .5); x.fillStyle = '#000'; x.beginPath(); x.ellipse(X + l.w / 2, base + 6, l.w * .42 * (1 - up * .35), 6, 0, 0, TAU); x.fill(); x.restore(); }
-        x.save(); x.translate(X + l.w / 2, base - up * k.L.ry * .42); x.scale(w * (Math.abs(c) < .06 ? .06 : c) * (1 + up * .12), Math.max(.001, s) * (1 + up * .12)); x.drawImage(l.c, -l.mx, -l.Y); x.restore();
+        x.save(); x.translate(X + l.w / 2, base - up * k.L.ry * .42); x.scale(w * (Math.abs(c) < .06 ? .06 : c) * (1 + up * .12), Math.max(.001, s) * (1 + up * .12)); x.drawImage(l.c, -l.mx, -l.Y, l.c.width / l.density, l.c.height / l.density); x.restore();
       }
       X += l.w + gap;
     });
   }
+  // 登場中も傾きと影を含めて画面に収め、着地したら指定位置を保つ。
+  function placeWord(x,k,i,p) {
+    let [cx,cy] = k.L.at[i], zoom = 1;
+    const angle = k.L.tilt[i] * (1 + (1 - p) * 5);
+    if (p < 1) {
+      const word = k.words[i], cos = Math.cos(angle), sin = Math.sin(angle);
+      let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+      for (const g of word.glyphs) {
+        for (const a of [g.left - word.w/2, g.right - word.w/2]) {
+          for (const b of [word.baseline - g.up, word.baseline + g.down]) {
+            const u = a * cos - b * sin, v = a * sin + b * cos;
+            left = Math.min(left,u); right = Math.max(right,u);
+            top = Math.min(top,v); bottom = Math.max(bottom,v);
+          }
+        }
+      }
+      zoom = Math.min(1 + (1 - p*p) * 3.4, (k.W - 8)/(right - left), (k.H - 8)/(bottom - top));
+      cx = Math.max(4 - left * zoom, Math.min(cx, k.W - 4 - right * zoom));
+      cy = Math.max(4 - top * zoom, Math.min(cy, k.H - 4 - bottom * zoom));
+    }
+    x.translate(cx,cy); x.rotate(angle); x.scale(zoom,zoom);
+  }
   function draw(x, k, t) {
-    x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.fillStyle = '#fff'; x.fillRect(0, 0, k.W, k.H);
+    x.setTransform(x.canvas.width / k.W, 0, 0, x.canvas.height / k.H, 0, 0); x.globalAlpha = 1; x.fillStyle = '#fff'; x.fillRect(0, 0, k.W, k.H);
     ring(x, k, t - RING); grow(x, k, t - GROW);
     k.words.forEach((s, i) => {
       const q = t - HIT[i]; impact(x, k, i, q - SLAM); if (q <= 0) return;
-      const p = clamp(q / SLAM), z = 1 + (1 - p * p) * 3.4; // 大きいまま落ちてきて、当たったらもう動かない
-      x.save(); x.translate(...k.L.at[i]); x.rotate(k.L.tilt[i] * (1 + (1 - p) * 5)); x.scale(z, z); x.globalAlpha = clamp(p * 1.6);
+      const p = clamp(q / SLAM);
+      x.save(); placeWord(x,k,i,p); x.globalAlpha = clamp(p * 1.6);
       const ups = k.wave ? k.chars[i].map((_, j) => lift(k, i, j, t)) : [];
       if (ups.some(Boolean)) drawWord(x, s, k.chars[i], ups);
-      else x.drawImage(s.c, -s.mx, -s.my);
+      else x.drawImage(s.c, -s.mx, -s.my, s.mx * 2, s.my * 2);
       x.restore();
     });
   }
@@ -215,23 +268,28 @@ window.Movie = (() => {
   }
 
   const KINDS = ['video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/mp4;codecs=avc1.42E01F,opus', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
-  const kind = () => window.MediaRecorder?.isTypeSupported && HTMLCanvasElement.prototype.captureStream ? KINDS.find(k => MediaRecorder.isTypeSupported(k)) : null;
+  function kind(quality) {
+    if (!window.MediaRecorder?.isTypeSupported || !HTMLCanvasElement.prototype.captureStream) return null;
+    const types = Number(quality) === 1080 ? KINDS.map(t => t.replace('42E01F','42E028')) : KINDS;
+    return types.find(t => MediaRecorder.isTypeSupported(t));
+  }
 
   /* o = { canvas, shape, col, ac（押した瞬間に作った AudioContext）, OAC, parts, sr, voice, speak, tick(0〜1), alive() } */
   async function record(o) {
-    const type = kind(); if (!type) throw new Error('unsupported');
+    const output = outputs[o.quality] || outputs[720];
+    const type = kind(o.quality); if (!type) throw new Error('unsupported');
     const wave = VOICE + (o.voice ? o.voice.duration : 1) + .1, len = wave + WAVE + BEAT * 3 + TAIL + REST;
     const sound = await track(o, o.voice, len, wave);
     if (!o.alive()) return null;
-    const k = prepare(o.shape, o.col), cv = o.canvas, bits = [];
+    const k = prepare(o.shape, o.col, false, output.density), cv = o.canvas, bits = [];
     let src, dest, pic, rec, timer, animation, cancel;
     try {
-      k.wave = wave; cv.width = k.W; cv.height = k.H;
+      k.wave = wave; setOutput(cv, o.shape, output);
       const x = cv.getContext('2d', { alpha: false }); draw(x, k, 0);
       dest = o.ac.createMediaStreamDestination();
       src = o.ac.createBufferSource(); src.buffer = sound; src.connect(dest); if (o.speak) src.connect(o.ac.destination);
       pic = cv.captureStream(30);
-      rec = new MediaRecorder(new MediaStream([...pic.getVideoTracks(), ...dest.stream.getAudioTracks()]), { mimeType: type, videoBitsPerSecond: 6e6, audioBitsPerSecond: 128000 });
+      rec = new MediaRecorder(new MediaStream([...pic.getVideoTracks(), ...dest.stream.getAudioTracks()]), { mimeType: type, videoBitsPerSecond: output.bitrate, audioBitsPerSecond: 128000 });
       rec.ondataavailable = e => { if (e.data && e.data.size) bits.push(e.data); };
       const ok = await new Promise((resolve, reject) => {
         let complete = false;
@@ -242,11 +300,17 @@ window.Movie = (() => {
         timer = setTimeout(() => reject(new Error('Recording timeout')), (len+8)*1000);
         rec.start(); src.start(o.ac.currentTime + .1);
         const t0 = performance.now() + 100;
+        let lastFrame = -1;
         const frame = () => {
           if (!o.alive()) return resolve(false);
           try {
             const t = (performance.now() - t0) / 1000;
-            draw(x,k,Math.max(0,Math.min(len,t))); o.tick(clamp(t/len));
+            // 録画は毎秒30枚。高リフレッシュレート端末でも余分に描き直さない。
+            const index = Math.floor(t * 30);
+            if (index > lastFrame || t >= len) {
+              draw(x,k,Math.max(0,Math.min(len,t))); o.tick(clamp(t/len));
+              lastFrame = index;
+            }
             if (t < len) animation = requestAnimationFrame(frame);
             else { complete = true; rec.stop(); }
           } catch (e) { reject(e); }
@@ -271,6 +335,12 @@ window.Movie = (() => {
     }
   }
   // 作る前に見せる、できあがりの1枚
-  function still(cv, shape, col) { const k = prepare(shape, col, true); cv.width = k.W; cv.height = k.H; draw(cv.getContext('2d', { alpha: false }), k, VOICE); clear(k); }
+  function still(cv, shape, col, quality) {
+    const output = outputs[quality] || outputs[720], k = prepare(shape, col, true, output.density);
+    try {
+      setOutput(cv, shape, output);
+      draw(cv.getContext('2d', { alpha: false }), k, VOICE);
+    } finally { clear(k); }
+  }
   return { draw, layout, prepare, clear, record, still, kind, SIZE };
 })();

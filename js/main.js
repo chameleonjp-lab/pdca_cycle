@@ -4,6 +4,31 @@ const stage = $('stage'), CH = ['P', 'D', 'C', 'A'], WORD = ['Plan', 'Do', 'Chec
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 let S = Core.make(), home = true;
 
+// 画質はこの端末の設定。ゲームの進行状況や貯金と別に保存する。
+const QUALITY_KEY = 'pdca-quality-v1';
+const quality = { game:'auto', video:'720' };
+try {
+  const saved = JSON.parse(localStorage.getItem(QUALITY_KEY));
+  for (const key of Object.keys(quality)) {
+    if ([...$(key + 'Quality').options].some(opt => opt.value === saved?.[key])) quality[key] = saved[key];
+  }
+} catch {}
+function syncQuality() {
+  $('gameQuality').value = quality.game;
+  $('videoQuality').value = $('exportQuality').value = quality.video;
+}
+function setQuality(key, value) {
+  quality[key] = value;
+  syncQuality();
+  try { localStorage.setItem(QUALITY_KEY, JSON.stringify(quality)); } catch {}
+}
+function pixelRatio(w, h) {
+  const auto = Math.min(devicePixelRatio || 1, 2);
+  const ratio = {auto, low:1, normal:1.5, high:3}[quality.game];
+  // 大画面でバッファが過大にならないようにする。
+  return Math.min(ratio, Math.sqrt(4e6 / (w * h)), 4096 / Math.max(w,h));
+}
+
 /* ----- 貯金と、買った色 -----
    earn＝これまでに稼いだ合計（万円）、own＝買ったもの {id:{c:色, t:変えた時刻}}。残りは「合計 − 買った数×値段」で出す。
    この形なら、端末の中と、ログインした人専用の保存場所（db）のどちらが古くても、大きいほう・新しいほうを合わせるだけで済む */
@@ -251,7 +276,7 @@ function create3DView(canvas, context) {
   const ren = new T.WebGLRenderer({ canvas, context, antialias: true, alpha: true });
   ren.outputEncoding = T.sRGBEncoding;
   ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFSoftShadowMap;
-  let pr = Math.min(devicePixelRatio || 1, 2), slow = 0; ren.setPixelRatio(pr);
+  let pr, slow = 0, autoLimit = Infinity;
   ren.domElement.setAttribute('role', 'img');
   ren.domElement.setAttribute('aria-label', document.title);
 
@@ -474,6 +499,9 @@ function create3DView(canvas, context) {
   let base = new T.Vector3(), even = [];
   function fit() {
     const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
+    if (quality.game !== 'auto') { slow = 0; autoLimit = Infinity; }
+    const ratio = Math.min(pixelRatio(w,h), autoLimit);
+    if (ratio !== pr) { pr = ratio; ren.setPixelRatio(pr); }
     ren.setSize(w, h, false); cam.aspect = w / h;
     const el = (w / h < 1 ? 60 : w / h < 1.5 ? 54 : 47) * Math.PI / 180;
     const pad = home ? .02 : Math.min(.24, 60 / h), top = 1 - .02, bot = -1 + pad * 2;
@@ -496,9 +524,9 @@ function create3DView(canvas, context) {
     return [(v1.x + 1) * .5 * stage.clientWidth, (1 - v1.y) * .5 * stage.clientHeight];
   }
   function draw(poses, dt, shake, raw) {
-    if (raw < 250) {
+    if (quality.game === 'auto' && raw < 250) {
       slow = raw > 40 ? slow + 1 : Math.max(0, slow - .5);
-      if (slow > 30 && pr > 1.25) { pr = Math.max(1.25, pr - .5); slow = 0; ren.setPixelRatio(pr); fit(); }
+      if (slow > 30 && pr > 1.25) { autoLimit = Math.max(1.25, pr - .5); slow = 0; fit(); }
     }
     car.forEach((a, k) => {
       const o = poses[k];
@@ -531,7 +559,7 @@ function startGame() {
     if (view?.canvas.dataset.view === '2d') return;
     view?.canvas.remove();
     try { view?.dispose?.(); } catch {}
-    mount(createFlatView({ bank: Bank, letters: CH, isHome: () => home, cycles: () => Core.cycles(S) }), '2d');
+    mount(createFlatView({ pixelRatio, bank: Bank, letters: CH, isHome: () => home, cycles: () => Core.cycles(S) }), '2d');
   }
   function setup() {
     if (!window.THREE) return flat();
@@ -754,6 +782,17 @@ function startGame() {
     const n = $('b-' + id); n.focus({ preventScroll: true }); if (openId) n.closest('li').scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
   };
   $('items').oninput = e => { const i = +e.target.id.slice(2); mix[i] = +e.target.value; Bank.set(openId, hex(...mix)); tone(); };
+  syncQuality();
+  $('settingsOpen').onclick = () => $('qualitySettings').showModal();
+  $('gameQuality').onchange = e => {
+    setQuality('game', e.target.value);
+    fit(); render(performance.now());
+  };
+  $('videoQuality').onchange = e => setQuality('video', e.target.value);
+  $('exportQuality').onchange = e => {
+    setQuality('video', e.target.value);
+    if (filming && !busy && !film) stand();
+  };
   $('toShop').onclick = () => { openId = null; shop(); document.body.classList.add('shop'); $('items').scrollTop = 0; fit(); };
   $('shopHome').onclick = () => { document.body.classList.remove('shop'); fit(); };
   Bank.onpaint(() => { view.paint(); if (document.body.classList.contains('shop')) cash('mn', 'mu', Bank.left()); });
@@ -772,7 +811,7 @@ function startGame() {
   const tcol = k => { const i = Math.max(0, tw); return inks[k][i] || Bank.col('s' + i); };
   function dye(c) { // 選んだ文字（全部なら4つとも）の色を変えて、見本を描き直す
     CH.forEach((_, i) => { if (tw < 0 || tw === i) inks[tk][i] = c; }); try { localStorage.setItem('pdca-movie', JSON.stringify(inks)); } catch (e) {}
-    tshow(); if (!soon) soon = requestAnimationFrame(() => { soon = 0; if (filming && !busy && !film && window.Movie) Movie.still($('mcv'), shape, colors()); });
+    tshow(); if (!soon) soon = requestAnimationFrame(() => { soon = 0; if (filming && !busy && !film && window.Movie) Movie.still($('mcv'), shape, colors(), quality.video); });
   }
   function tshow() {
     [...$('tw').children].forEach(b => b.setAttribute('aria-pressed', +b.dataset.w === tw));
@@ -790,9 +829,9 @@ function startGame() {
     if (film) URL.revokeObjectURL(film.url); film = null; c.width = c.height = 0; Snd.tidy(); view.release?.();
   }
   function stand(text) { // 作る前の画面
-    $('after').hidden = true; $('mk').hidden = $('shape').hidden = false; $('mk').disabled = false; $('mb').style.transform = ''; $('mcv').hidden = false;
-    Movie.still($('mcv'), shape, colors());
-    if (!Snd.supported || !Movie.kind()) { $('mk').disabled = true; return say(msg('m1')); }
+    $('after').hidden = true; $('mk').hidden = $('exportRow').hidden = $('shape').hidden = false; $('mk').disabled = false; $('mb').style.transform = ''; $('mcv').hidden = false;
+    Movie.still($('mcv'), shape, colors(), quality.video);
+    if (!Snd.supported || !Movie.kind(quality.video)) { $('mk').disabled = true; return say(msg('m1')); }
     $('mk').disabled = busy;
     say(text || msg('m3'));
   }
@@ -805,13 +844,13 @@ function startGame() {
     if (busy || !filming || step !== 3 || film) return;
     const A = window.AudioContext || window.webkitAudioContext, me = ++job;
     let ac; busy = true; // 音は、押した瞬間に用意しないと鳴らない
-    $('mk').disabled = true; $('shape').hidden = true; say(msg('m4'));
+    $('mk').disabled = true; $('exportRow').hidden = $('shape').hidden = true; say(msg('m4'));
     try {
       ac = new A();
       await deadline(ac.resume(), 5000);
       const voice = await deadline(Snd.cycle(), 8000);
       if (job !== me) return;
-      const r = await Movie.record({ canvas: $('mcv'), shape, col: colors(), ac, OAC: Tune.OAC, parts: Snd.parts, sr: Tune.SR, voice, speak: Snd.on, tick: p => { $('mb').style.transform = `scaleX(${p})`; }, alive: () => job === me && !document.hidden });
+      const r = await Movie.record({ canvas: $('mcv'), quality: quality.video, shape, col: colors(), ac, OAC: Tune.OAC, parts: Snd.parts, sr: Tune.SR, voice, speak: Snd.on, tick: p => { $('mb').style.transform = `scaleX(${p})`; }, alive: () => job === me && !document.hidden });
       if (job === me && !r) stand(msg('m5'));
       else if (r && job === me) {
         film = { blob: r.blob, ext: r.ext, url: URL.createObjectURL(r.blob) }; $('mvd').poster = $('mcv').toDataURL('image/jpeg', .8); $('mcv').hidden = true; $('mcv').width = $('mcv').height = 0;

@@ -1,5 +1,5 @@
 /* WebGLを開始・維持できない場合の表示。位置、接触、周回数は3Dと同じCoreから受け取る。 */
-function createFlatView({ bank, letters, isHome, cycles }) {
+function createFlatView({ pixelRatio, bank, letters, isHome, cycles }) {
   const canvas = document.createElement('canvas'), x = canvas.getContext('2d');
   const track = document.createElement('canvas'), bg = track.getContext('2d');
   const { R, r, TAU } = Core;
@@ -10,7 +10,7 @@ function createFlatView({ bank, letters, isHome, cycles }) {
     const parent = document.getElementById('stage');
     w = parent.clientWidth; h = parent.clientHeight;
     if (!w || !h) return;
-    dpr = Math.min(devicePixelRatio || 1, 2);
+    dpr = pixelRatio(w,h);
     canvas.width = track.width = Math.round(w * dpr);
     canvas.height = track.height = Math.round(h * dpr);
     tilt = w > h ? .70 : .86;
