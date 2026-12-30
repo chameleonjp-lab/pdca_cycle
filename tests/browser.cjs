@@ -60,7 +60,38 @@ async function ready(p,view) {
   assert(values.every((v,i)=>v>=0&&v<=100&&(!i||v>=values[i-1])));
   assert.deepEqual(p.errors,[]);
 }
+async function qualityChecks() {
+  const p=await page();
+  await ready(p,'2d');
+  const settings=()=>p.evaluate(()=>[gameQuality.value, videoQuality.value, exportQuality.value]);
+  const dims=()=>p.evaluate(()=>[mcv.width,mcv.height]);
+  assert.deepEqual(await settings(),['auto','720','720']);
+  await p.click('#settingsOpen');
+  for (const [game,scale] of [['low',1],['normal',1.5],['high',3]]) {
+    await p.selectOption('#gameQuality',game);
+    assert(await p.evaluate(d=>stage.querySelector('canvas').width===Math.round(stage.clientWidth*d),scale));
+  }
+  await p.selectOption('#videoQuality','1080');
+  await p.click('#settingsDone');
+  await p.reload(); await ready(p,'2d');
+  assert.deepEqual(await settings(),['high','1080','1080']);
+  await p.click('#toMovie'); await p.click('#nx'); await p.click('#nx2');
+  assert.deepEqual(await dims(),[1920,1080]);
+  for (const [value,w,h] of [['720',1280,720],['480',854,480],['1080',1920,1080]]) {
+    await p.selectOption('#exportQuality',value);
+    assert.deepEqual(await settings(),['high',value,value]);
+    await p.click('#s-wide');assert.deepEqual(await dims(),[w,h]);
+    await p.click('#s-tall');assert.deepEqual(await dims(),[h,w]);
+  }
+  await p.click('#mvHome');
+  await p.evaluate(()=>localStorage.setItem('pdca-quality-v1','{"game":"invalid","video":"0"}'));
+  await p.reload(); await ready(p,'2d');
+  assert.deepEqual(await settings(),['auto','720','720']);
+  assert.deepEqual(p.errors,[]);await p.close();
+  console.log('quality settings, reload, invalid values and both preview orientations OK');
+}
 async function checks() {
+  await qualityChecks();
   let p=await page({reject:'js/movie.js',silent:true});
   await p.locator('#reload').waitFor();
   assert(await p.locator('#go').isHidden());
@@ -125,6 +156,10 @@ async function checks() {
   console.log('stalled file, corrupted run, purchases, swipes, interruptions, restore, fast forward, skip, deposits OK',totals);
   p=await page({gl:true});
   await ready(p,'3d');
+  await p.click('#settingsOpen');
+  await p.selectOption('#gameQuality','normal');
+  await p.click('#settingsDone');
+  assert(await p.evaluate(()=>stage.querySelector('canvas').width===Math.floor(stage.clientWidth*1.5)));
   await p.click('#go');
   await p.keyboard.press('ArrowLeft');assert.equal((await state())[1],'next');
   await p.evaluate(()=>{
@@ -134,6 +169,7 @@ async function checks() {
   });
   await p.locator('#stage canvas[data-view="2d"]').waitFor();
   assert.equal(await p.locator('#stage canvas').count(),1);
+  assert(await p.evaluate(()=>stage.querySelector('canvas').width===Math.round(stage.clientWidth*1.5)));
   assert.equal((await state())[1],'next');await p.keyboard.press('ArrowLeft');assert.equal((await state())[2],'next');
   assert.deepEqual(p.errors,[]);await p.close();console.log('3D and mid-run WebGL loss OK');
 }

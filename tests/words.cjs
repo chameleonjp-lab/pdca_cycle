@@ -11,6 +11,7 @@ const path = require('node:path');
    const x=document.createElement('canvas').getContext('2d'), issues=[];
    let checked=0,shrunken=0,closest=1e6;
    for(const shape of ['wide','tall']){
+     const standard=Movie.layout(shape,['Plan','Do','Check','Action']).words;
      for (const [i,c] of [...'PDCA'].entries()) {
        for (const [w] of PDCA_WORDS[c].flatMap(g=>g[1])){
          const text=['Plan','Do','Check','Action'];
@@ -18,6 +19,8 @@ const path = require('node:path');
          const {W,H,L,words}=Movie.layout(shape,text);
          const word=words[i], [cx,cy]=L.at[i], a=L.tilt[i];
          checked++;
+         if(words.some((g,j)=>g.initial!==standard[j].initial))
+           issues.push({shape,w,reason:'initial changed with word or placement'});
          if(word.rest<word.e) shrunken++;
          if(word.w>L.max[i]+.01||word.initial<word.e*1.1499||word.rest>word.e||word.rest<1)
            issues.push({shape,w,reason:'size'});

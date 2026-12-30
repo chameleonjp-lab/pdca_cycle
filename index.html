@@ -47,7 +47,7 @@ noscript{color:white;position:fixed;top:0;z-index:30}
     <li data-t="r5">ぶつかるとヒビが入り、重なると砕ける</li>
   </ol>
   <button id="go" data-t="go">はじめる</button>
-  <div id="ex"><button id="toShop" data-t="shop">ショップ</button><button id="toMovie" data-t="movie">動画をつくる</button></div>
+  <div id="ex"><button id="toShop" data-t="shop">ショップ</button><button id="toMovie" data-t="movie">動画をつくる</button><button id="settingsOpen" data-t="settings">設定</button></div>
   <p id="vl" data-t="vl">周回を読み上げる声（押すと聞けます）</p>
   <div id="vs" role="group" aria-labelledby="vl"></div>
   <p class="cr"><span data-t="cr1">声：</span><a href="https://voicevox.hiroshiba.jp/">VOICEVOX</a>:玄野武宏、VOICEVOX Nemo<br><span data-t="cr2">動画の英語の声：</span>Kokoro-82M</p>
@@ -75,6 +75,9 @@ noscript{color:white;position:fixed;top:0;z-index:30}
     <p id="mt" role="status"></p>
     <div id="mp"><s id="mb"></s></div>
     <div class="row" id="shape"><button id="s-wide" aria-pressed="true" data-t="wide">横長</button><button id="s-tall" aria-pressed="false" data-t="tall">縦長</button></div>
+    <label class="quality" id="exportRow"><span data-t="videoQuality">保存する動画の画質</span>
+      <select id="exportQuality"><option value="480">480p</option><option value="720" selected>720p</option><option value="1080">1080p</option></select>
+    </label>
     <button id="mk" data-t="movie">動画をつくる</button>
     <div class="row" id="after" hidden><button id="sv2" data-t="share">共有する</button><button id="rm" data-t="redo">消して作り直す</button></div>
   </div>
@@ -90,6 +93,22 @@ noscript{color:white;position:fixed;top:0;z-index:30}
     <div class="bt"><button id="retry" data-t="retry">もう一度流す</button><button id="toHome" data-t="tohome">ホームへ</button></div>
   </div>
 </div>
+
+<dialog id="qualitySettings" aria-labelledby="settingsTitle">
+  <h2 id="settingsTitle" data-t="settings">設定</h2>
+  <label class="quality"><span data-t="gameQuality">ゲーム画面の画質</span>
+    <select id="gameQuality">
+      <option value="auto" data-t="qAuto">自動</option>
+      <option value="low" data-t="qLow">低</option>
+      <option value="normal" data-t="qNormal">標準</option>
+      <option value="high" data-t="qHigh">高</option>
+    </select>
+  </label>
+  <label class="quality"><span data-t="videoQuality">保存する動画の画質</span>
+    <select id="videoQuality"><option value="480">480p</option><option value="720" selected>720p</option><option value="1080">1080p</option></select>
+  </label>
+  <form method="dialog"><button id="settingsDone" data-t="close">閉じる</button></form>
+</dialog>
 
 <section id="boot" role="status" aria-labelledby="phase">
   <div id="bootPanel">
@@ -157,7 +176,7 @@ noscript{color:white;position:fixed;top:0;z-index:30}
   function load(path) {
     return new Promise((ok, reject) => {
       const css = path.endsWith('.css'), el = document.createElement(css ? 'link' : 'script');
-      const url = path + '?v=3';
+      const url = path + '?v=4';
       if (css) { el.rel = 'stylesheet'; el.href = url; }
       else { el.async = false; el.src = url; }
       el.onload = () => { progress(60 * ++count / files.length); ok(); };
