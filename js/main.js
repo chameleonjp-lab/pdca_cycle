@@ -8,7 +8,8 @@ let S = Core.make(), home = true;
    earn＝これまでに稼いだ合計（万円）、own＝買ったもの {id:{c:色, t:変えた時刻}}。残りは「合計 − 買った数×値段」で出す。
    この形なら、端末の中と、ログインした人専用の保存場所（db）のどちらが古くても、大きいほう・新しいほうを合わせるだけで済む */
 const PRICE = 850;
-const ITEMS = [...CH.map((c, i) => ['f' + i, c + 'の色', '#080808']), ...CH.map((c, i) => ['e' + i, c + 'の側面の色', '#ffffff']), ...CH.map((c, i) => ['s' + i, c + 'の影の色', '#a6a6a6']), ['course', 'コースの色', '#ffffff'], ['rimB', 'コースの縁の色（黒）', '#0c0c0c'], ['rimW', 'コースの縁の色（白）', '#ffffff'], ['logo', '真ん中のPDCAの色', '#ffffff'], ['disc', '真ん中の台の色', '#1b1b1b'], ['ring', '真ん中の台の縁の色', '#ffffff']];
+const ITEMS = [...CH.map((_, i) => ['f' + i, '#080808']), ...CH.map((_, i) => ['e' + i, '#ffffff']), ...CH.map((_, i) => ['s' + i, '#a6a6a6']), ['course', '#ffffff'], ['rimB', '#0c0c0c'], ['rimW', '#ffffff'], ['logo', '#ffffff'], ['disc', '#1b1b1b'], ['ring', '#ffffff']];
+const label = id => /^[fes]\d$/.test(id) ? msg('i' + id[0].toUpperCase(), CH[id[1]]) : msg(id);
 const Bank = (() => {
   const KEY = 'pdca-save', d = { earn: 0, own: {} }; let paint = () => {}, doc = null, timer = 0, busy = false, again = false;
   function merge(x) {
@@ -33,7 +34,7 @@ const Bank = (() => {
   }
   const left = () => Math.max(0, d.earn - PRICE * Object.keys(d.own).length);
   return {
-    left, cloud, onpaint(f) { paint = f; }, has: id => !!d.own[id], col: id => d.own[id] ? d.own[id].c : ITEMS.find(x => x[0] === id)[2],
+    left, cloud, onpaint(f) { paint = f; }, has: id => !!d.own[id], col: id => d.own[id] ? d.own[id].c : ITEMS.find(x => x[0] === id)[1],
     // 同じ売上を2度数えない。滑っている間は端末の中にだけ書き、通信は結果が出てからにする
     deposit(send) { const v = S.sales - (S.banked || 0); if (v > 0) { S.banked = S.sales; d.earn += v; later = true; keep(); } if (send && later) { later = false; save(); } },
     buy(id) { if (d.own[id] || left() < PRICE) return false; d.own[id] = { c: this.col(id), t: Date.now() }; save(200); paint(); return true; },
@@ -49,7 +50,7 @@ const Run = {
 addEventListener('pagehide', () => { Bank.deposit(true); Run.save(); });
 
 /* ----- 音 ----- */
-const VS = [['nemoF', '女性'], ['kurono', '男性1'], ['nemoM', '男性2']];
+const VS = [['nemoF', 'v1'], ['kurono', 'v2'], ['nemoM', 'v3']];
 const Snd = (() => {
   let ac, out, bus, noise, src = null, gains = [], on = true, seen = 0, seenAt = 0, stuck = false, who = 'nemoF';
   try { const w = localStorage.getItem('pdca-voice'); if (VOICE[w]) who = w; } catch (e) {}
@@ -168,22 +169,22 @@ const Snd = (() => {
 })();
 
 /* ----- 画面の部品 ----- */
-$('slots').innerHTML = CH.map((c, i) => `<li><b>${c}</b><span class="n"><span>0</span><small>周</small></span><p></p><u><s></s></u></li>`).join('');
-const slot = [...$('slots').children].map(li => ({ li, n: li.querySelector('.n span'), p: li.querySelector('p'), s: li.querySelector('s') }));
-let note = '', noteT = 0;
-function hint(t, sec = 1.8) { note = t; noteT = sec; ui(); }
-const yen = v => v.toLocaleString('ja-JP');
+$('slots').innerHTML = CH.map((c, i) => `<li><b>${c}</b><span class="n"><span>0</span><small></small></span><p></p><u><s></s></u></li>`).join('');
+const slot = [...$('slots').children].map(li => ({ li, n: li.querySelector('.n span'), u: li.querySelector('small'), p: li.querySelector('p'), s: li.querySelector('s') }));
+let note = '', noteT = 0, noteK = ''; // noteK＝案内の種類（追い越しなら 'pass'）
+function hint(t, sec = 1.8, kind = '') { note = t; noteT = sec; noteK = kind; ui(); }
+const { yen, rate: rate10 } = Lang;
+function cash(n, u, v) { const [a, b] = Lang.money(v); if ($(n).textContent !== a) $(n).textContent = a; if ($(u).textContent !== b) $(u).textContent = b; } // 金額を、数と単位に分けて入れる
 let shown = 0;
 // 改行してよい場所（<wbr>）を入れる。iPhoneは言葉の切れ目で改行する機能がないので、自分で決める。
 // 「ひらがなの直後に、漢字・カタカナ・数字・英字が来るところ」で切る。1つの言葉になっているものは切らない
 const ONE = /追い越|入れ替|組み直|立て直|見直|くり返|抜き返|増え方|やり方|たどり着|か所|話にならない/g;
 // 文の終わり（。）ごとに .sn でくるむ。結果では1文ずつ改行、案内文では入りきらないときだけ改行する。
 // 1文が長いときは、まず「、」の後ろ（.cl の境目）で切る
-const phrase = t => (t.match(/[^。]+。?/g) || []).map(x => `<span class="sn">${(x.match(/^(ただ|まず|次は)、[^、]+、?|[^、]+、?/g) || []).map(y => `<span class="cl">${words(y)}</span>`).join('')}</span>`).join('');
+const phrase = t => !Lang.ja ? `<span class="sn">${t}</span>` : (t.match(/[^。]+。?/g) || []).map(x => `<span class="sn">${(x.match(/^(ただ|まず|次は)、[^、]+、?|[^、]+、?/g) || []).map(y => `<span class="cl">${words(y)}</span>`).join('')}</span>`).join('');
 const words = t => { const no = new Set(); for (const m of t.matchAll(ONE)) for (let k = 1; k < m[0].length; k++) no.add(m.index + k);
   let o = ''; for (let k = 0; k < t.length; k++) { if (k && !no.has(k) && cut(t, k)) o += '<wbr>'; o += t[k]; } return o; };
 const cut = (t, k) => /[ぁ-ん]/.test(t[k - 1]) && /[^ぁ-んー、。・]/.test(t[k]) || /[もにくがて]/.test(t[k - 1]) && /^(つぶれ|しないうち|ためこ|そろって|まわ)/.test(t.slice(k));
-const rate10 = q => q === 10 ? '元どおり' : q + '割';
 /* 4文字とも流れたら、画面とは別に最後まで先に計算しておく。1コマに少しずつ進めるので、動きは詰まらない。
    計算が終わったらスキップを押せる。物理は毎回同じ答えになるので、待って見た結果と変わらない */
 const Ahead = {
@@ -197,19 +198,19 @@ const Ahead = {
   take() { this.end.banked = S.banked; S = this.end; this.of = this.end = null; } // 貯金に入れ終わった分は、今の値を引きつぐ
 };
 function ui() {
-  const q = Core.share(S); $('sr').hidden = q === 10; if (q < 10) $('sr').textContent = '増え方 ' + rate10(q);
-  if (shown !== S.sales) { shown = S.sales < shown ? S.sales : Math.min(S.sales, shown + Math.max(5, Math.ceil((S.sales - shown) * .12))); $('sv').textContent = yen(shown); }
+  const q = Core.share(S); $('sr').hidden = q === 10; if (q < 10) $('sr').textContent = msg('rt', rate10(q));
+  if (shown !== S.sales) { shown = S.sales < shown ? S.sales : Math.min(S.sales, shown + Math.max(5, Math.ceil((S.sales - shown) * .12))); cash('sv', 'su', shown); }
   slot.forEach((e, i) => {
     const o = S.rs.find(o => o.c === i);
     const c = o ? (o.st === 'run' ? 'run' : o.st === 'gone' ? 'gone' : 'stop') : i === S.next ? 'next' : '';
     if (e.li.className !== c) e.li.className = c;
-    const t = o ? (o.st === 'gone' ? '砕けた' : ['', 'ヒビ小', 'ヒビ大'][o.give + o.take] || (o.st === 'run' ? '滑走中' : '停止')) : i === S.next ? '次に流す' : '待機';
+    const t = o ? msg(o.st === 'gone' ? 'broken' : ['', 'c1', 'c2'][o.give + o.take] || (o.st === 'run' ? 'run' : 'stop')) : msg(i === S.next ? 'nxt' : 'wait');
     if (e.p.textContent !== t) e.p.textContent = t;
     const n = String(o ? o.laps : 0);
     if (e.n.textContent !== n) e.n.textContent = n;
   });
   const wait = S.next < 4;
-  const t = noteT > 0 ? note : wait ? (S.next ? `次は「${CH[S.next]}」。間を見て左へスワイプ` : '左へすばやくスワイプして「P」を流す') : '';
+  const t = noteT > 0 ? note : wait ? msg(S.next ? 'h2' : 'h1', CH[S.next]) : '';
   if ($('ht').textContent !== t) $('ht').innerHTML = phrase(t);
   $('hint').classList.toggle('off', !wait || noteT > 0);
   $('tl').hidden = S.over || home; $('ff').disabled = wait; $('sk').disabled = !Ahead.ready();
@@ -218,10 +219,10 @@ function result() {
   const n = [0, 0, 0, 0];
   S.rs.forEach(o => n[o.c] = o.laps);
   const m = Math.max(1, ...n);
-  $('rc').textContent = Core.cycles(S); $('rs').textContent = yen(S.sales); $('rd').hidden = !S.lost; $('rd').textContent = `順番の入れ替わりで ${yen(S.lost)}万円 減`; shown = S.sales; $('sv').textContent = yen(shown);
-  $('rl').innerHTML = WORD.map((w, i) => `<dt>${w}</dt><dd class="b"><span style="width:${n[i] / m * 100}%"></span></dd><dd class="v">${n[i]}<em>回</em></dd>`).join('');
-  $('cm').innerHTML = comment(n, S.rs.filter(o => o.st === 'gone').map(o => o.c), S.sales, Object.keys(S.flip), S.lost).map(t => `<span>${phrase(t)}</span>`).join('');
-  Bank.deposit(true); Run.save(); $('rb').textContent = `貯金 ${yen(Bank.left())}万円`;
+  $('rc').textContent = Core.cycles(S); cash('rs', 'rm2', S.sales); $('rd').hidden = !S.lost; $('rd').textContent = msg('loss', yen(S.lost)); shown = S.sales; cash('sv', 'su', shown);
+  $('rl').innerHTML = WORD.map((w, i) => `<dt>${w}</dt><dd class="b"><span style="width:${n[i] / m * 100}%"></span></dd><dd class="v">${n[i]}<em>${Lang.unit(0)}</em></dd>`).join('');
+  $('cm').innerHTML = remark(n, S.rs.filter(o => o.st === 'gone').map(o => o.c), S.sales, Object.keys(S.flip), S.lost).map(t => `<span>${phrase(t)}</span>`).join('');
+  Bank.deposit(true); Run.save(); $('rb').textContent = msg('sav', yen(Bank.left()));
   $('res').hidden = false; Snd.finish();
   $('retry').focus({ preventScroll: true });
 }
@@ -233,7 +234,7 @@ function start3D() {
   ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFSoftShadowMap;
   let pr = Math.min(devicePixelRatio || 1, 2), slow = 0; ren.setPixelRatio(pr);
   ren.domElement.setAttribute('role', 'img');
-  ren.domElement.setAttribute('aria-label', '円いボブスレーコースを上から見た画面');
+  ren.domElement.setAttribute('aria-label', document.title);
   stage.prepend(ren.domElement);
   const sc = new T.Scene(), cam = new T.PerspectiveCamera(32, 1, 1, 200);
   sc.add(new T.HemisphereLight(0xffffff, 0x444444, .4));
@@ -321,7 +322,7 @@ function start3D() {
     disc.material[0].color.set(Bank.has('ring') ? Bank.col('ring') : '#666666'); if (Bank.has('ring')) disc.material[0].color.convertSRGBToLinear();
     if (home) { x.font = '400 170px "Dela Gothic One","Hiragino Sans",sans-serif'; x.fillText('PDCA', 0, 6); x.restore(); dt.needsUpdate = true; return; }
     x.font = '400 250px "Dela Gothic One","Hiragino Sans","Noto Sans JP",sans-serif'; x.fillText(n, 0, -40);
-    x.font = '400 64px "Dela Gothic One","Hiragino Sans","Noto Sans JP",sans-serif'; x.fillText('サイクル', 0, 130);
+    const big = getComputedStyle(document.documentElement).getPropertyValue('--big'), w = msg('cyc2'); x.font = `400 64px ${big}`; const k = Math.min(1, 520 / x.measureText(w).width); x.font = `400 ${64 * k}px ${big}`; x.fillText(w, 0, 130);
     x.restore(); dt.needsUpdate = true;
   }
 
@@ -455,10 +456,10 @@ function start3D() {
   /* 文句の吹き出し：言った文字について動く */
   const talk = CH.map(() => { const e = document.createElement('div'); e.className = 'say'; e.hidden = true; stage.append(e); return { e, o: null, t: 0, w: 0, h: 0 }; });
   let turn = 0, later = null;
-  function gripe(o, to) { const k = o.c + '>' + to.c, j = turn++ % 2; speak(o, GRIPE[k][j], k + 'ab'[j], false); }
-  function ouch(o, by) { const k = by ? o.c + '>' + by.c : '' + o.c; speak(o, OUCH[k], 'x' + k, true); }
+  function gripe(o, to) { const k = o.c + '>' + to.c, j = turn++ % 2; speak(o, Lang.ja ? GRIPE[k][j] : msg('g' + k + 'ab'[j]), k + 'ab'[j], false); }
+  function ouch(o, by) { const k = by ? o.c + '>' + by.c : '' + o.c; speak(o, Lang.ja ? OUCH[k] : msg('x' + k), 'x' + k, true); }
   function speak(o, text, key, broken) {
-    const b = talk[o.c]; b.e.textContent = text; b.e.className = broken ? 'say broken' : 'say'; Snd.gripe(key, o.c); b.e.hidden = false; b.o = o; b.t = 2; b.w = b.e.offsetWidth; b.h = b.e.offsetHeight;
+    const b = talk[o.c]; b.e.style.transform = ''; b.e.textContent = text; b.e.className = broken ? 'say broken' : 'say'; Snd.gripe(key, o.c); b.e.hidden = false; b.o = o; b.t = 2; b.w = b.e.offsetWidth; b.h = b.e.offsetHeight;
     talk.forEach(x => x.e.style.zIndex = x === b ? 3 : 2);
   }
   function moveTalk(dt) {
@@ -504,25 +505,25 @@ function start3D() {
   let acc = 0, last = 0, rate = 1, shake = 0, endT = -1, drag = 0, holdT = 0, lead = 0;
   function handle(ev) {
     for (const e of ev) {
-      if (e.t === 'lap') { Snd.say(e.o.c); pop(YOMI[e.o.c], e.o); }
-      else if (e.t === 'sale') { Bank.deposit(); Run.save(); Snd.cash(); pop(`+${e.add}万円`, e.o, 30); const q = $('sale'); q.classList.remove('up'); void q.offsetWidth; q.classList.add('up'); $('live').textContent = `売上${S.sales}万円`; }
-      else if (e.t === 'cycle') { Snd.chime(); board(); $('live').textContent = `PDCAサイクル${e.n}回`; }
+      if (e.t === 'lap') { Snd.say(e.o.c); pop(Lang.ja ? YOMI[e.o.c] : WORD[e.o.c], e.o); }
+      else if (e.t === 'sale') { Bank.deposit(); Run.save(); Snd.cash(); pop('+' + yen(e.add), e.o, 30); const q = $('sale'); q.classList.remove('up'); void q.offsetWidth; q.classList.add('up'); $('live').textContent = msg('sale') + ' ' + yen(S.sales); }
+      else if (e.t === 'cycle') { Snd.chime(); board(); $('live').textContent = msg('cyc') + ' ' + e.n + Lang.unit(1); }
       else if (e.t === 'hit') {
         const h = CH[e.h.c], k = CH[e.k.c], hg = e.h.st === 'gone', kg = e.k.st === 'gone';
         Snd.crash(hg || kg);
         // 砕けたら砕けた側が、どちらも無事ならぶつけた側が文句を言う。両方砕けたら順番に言う
         if (kg) ouch(e.k, e.h); if (hg && !kg) ouch(e.h); if (hg && kg) later = { o: e.h, t: .9 }; if (!hg && !kg) gripe(e.h, e.k); burst(e.h, e.vh, hg ? 24 : 5); burst(e.k, e.vt, kg ? 24 : 5); shake = calm ? 0 : hg || kg ? .35 : .15;
-        hint(hg && kg ? `${h}が${k}にぶつかり、両方砕けた` : kg ? `${h}が${k}にぶつかり、${k}が砕けた` : `${h}が${k}に${e.headOn ? '正面からぶつかり、' + k + 'をはね返した' : 'ぶつかり、' + k + 'が加速'}${hg ? '。' + h + 'は砕けた' : ''}`, 2.2);
+        hint(msg(hg && kg ? 'k1' : kg ? 'k2' : e.headOn ? 'k3' : 'k4', h, k) + (hg && !kg ? msg('k5', h) : ''), 2.2);
         $('live').textContent = note;
       }
-      else if (e.t === 'pass') { if (noteT <= .8 || /売上の増え方/.test(note)) hint(`${WORD[e.a.c]}が${WORD[e.b.c]}を${e.back ? '抜き返した' : '追い越した'}。売上の増え方は${rate10(Core.share(S))}`, 2.2); }
+      else if (e.t === 'pass') { if (noteT <= .8 || noteK === 'pass') hint(msg(e.back ? 'p2' : 'p1', WORD[e.a.c], WORD[e.b.c], rate10(Core.share(S))), 2.2, 'pass'); }
       else if (e.t === 'over') endT = 1.1;
     }
   }
   function throwIt(v, lat) {
     if (S.over || S.next > 3) return;
     const o = Core.launch(S, v, lat, -1); if (!o) return;
-    noteT = 0; drag = 0; lead = .3; $('live').textContent = `${CH[o.c]}を流した`; ui();
+    noteT = 0; drag = 0; lead = .3; $('live').textContent = `${CH[o.c]} ${msg('run')}`; ui();
   }
   function reset() {
     Bank.deposit(true); hold('');
@@ -559,7 +560,7 @@ function start3D() {
     if (S.rs.length && !S.over && !home) {
       Ahead.work();
       if (t - kept > 1000) { kept = t; Run.save(); }
-      if (Snd.lost()) return hold('音が止まったので、一時停止しました。押すと、音を出し直して続きから始めます。');
+      if (Snd.lost()) return hold(msg('hold1'));
       const m = S.rs.filter(o => o.st === 'run'); Snd.play(m.length, Math.max(0, ...m.map(Core.speed)), rate > 1); }
     moveBits(dt); moveTalk(dt); ui();
     shake = Math.max(0, shake - dt); cam.position.copy(base); if (shake) cam.position.add(v1.set(rnd(shake), rnd(shake), 0));
@@ -568,7 +569,7 @@ function start3D() {
 
   /* ----- 操作：指を離す直前の速さを使う ----- */
   let pid = null, tr = [];
-  const free = e => !e.target.closest('button,a,input,#res,#shop,#mv,#hold');
+  const free = e => !e.target.closest('button,a,input,select,label,#res,#shop,#mv,#hold');
   addEventListener('pointerdown', e => {
     Snd.wake();
     if (home || held || pid !== null || !free(e) || S.next > 3 || S.over || e.button > 0) return;
@@ -588,9 +589,9 @@ function start3D() {
     if (z[0] - tr[tr.length - 2][0] < 110) k = Math.min(k, Math.max(0, tr.length - 4));
     const a = tr[k];
     const dx = z[1] - a[1], dy = z[2] - a[2], len = Math.hypot(dx, dy), sec = Math.max(.012, (z[0] - a[0]) / 1000);
-    if (len < 12) return hint('指を動かしたまま、横へはらうように離す');
-    if (dx > len * .2) return hint('逆回りはできません。左へスワイプすると流せる');
-    if (dx > -len * .2) return hint('左へスワイプすると流せる');
+    if (len < 12) return hint(msg('h3'));
+    if (dx > len * .2) return hint(msg('h4'));
+    if (dx > -len * .2) return hint(msg('h5'));
     const u = len / sec / Math.min(560, Math.max(320, stage.clientWidth)); // 1秒に画面何枚ぶん動いたか
     throwIt(u * 2.7, dy / len * u * .8);
   });
@@ -606,7 +607,7 @@ function start3D() {
     const v = 4 + (performance.now() - holdT) / 1000 * 13; holdT = 0; throwIt(v, 0);
   });
   addEventListener('blur', () => { holdT = 0; pid = null; drag = 0; });
-  $('snd').onclick = e => { const on = Snd.toggle(); e.currentTarget.textContent = on ? '音あり' : '音なし'; e.currentTarget.setAttribute('aria-pressed', on); };
+  $('snd').onclick = e => { const on = Snd.toggle(); e.currentTarget.textContent = msg(on ? 'on' : 'off'); e.currentTarget.setAttribute('aria-pressed', on); };
   $('ff').onclick = e => {
     rate = rate === 1 ? 3 : 1; e.currentTarget.setAttribute('aria-pressed', rate > 1); };
   $('sk').onclick = () => { if (!Ahead.ready()) return; Ahead.take(); hush(); endT = -1; acc = 0; board(); ui(); result(); };
@@ -615,7 +616,6 @@ function start3D() {
   function show(h) { home = h; document.body.classList.toggle('home', h); document.body.classList.remove('shop'); reset(); $('hint').hidden = h; fit(); }
   $('go').onclick = () => { show(false); $('go').blur(); };
   $('home').onclick = $('toHome').onclick = () => show(true);
-  $('vs').innerHTML = VS.map(([w, l]) => `<button id="v-${w}" aria-pressed="${w === Snd.who}">${l}</button>`).join('');
   $('vs').onclick = e => { const b = e.target.closest('button'); if (!b) return; Snd.wake(); Snd.pick(b.id.slice(2)); [...$('vs').children].forEach(x => x.setAttribute('aria-pressed', x === b)); };
   document.addEventListener('visibilitychange', () => { if (document.hidden) { Bank.deposit(true); Run.save(); } Snd.pause(document.hidden); });
 
@@ -625,17 +625,17 @@ function start3D() {
   const hex = (h, s, l) => { s /= 100; l /= 100; const f = n => { const k = (n + h / 30) % 12; return Math.round(255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); }; return '#' + f(0) + f(8) + f(4); };
   let openId = null, mix = [0, 0, 0];
   // 色えらびの部品（ショップと動画の両方で使う）。見本24色、つまみ3本、元の色
-  const pal = (id, mix) => `<div class="sw">${SW.map(x => `<button data-c="${x}" style="background:${x}" aria-label="色 ${x}"></button>`).join('')}</div>${[['色合い', 360], ['あざやかさ', 100], ['明るさ', 100]].map(([t, x], i) => `<label>${t}<input id="${id}-${i}" type="range" min="0" max="${x}" value="${mix[i]}"></label>`).join('')}<button class="rs">元の色に戻す</button>`;
+  const pal = (id, mix) => `<div class="sw">${SW.map(x => `<button data-c="${x}" style="background:${x}" aria-label="${x}"></button>`).join('')}</div>${[['hue', 360], ['sat', 100], ['lig', 100]].map(([t, x], i) => `<label>${msg(t)}<input id="${id}-${i}" type="range" min="0" max="${x}" value="${mix[i]}"></label>`).join('')}<button class="rs">${msg('orig')}</button>`;
   function shade(box, c, [h, s, l]) { // 選んでいる色を、見本とつまみに映す
     box.querySelectorAll('.sw button').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === c));
     const g = [`linear-gradient(90deg,${[0, 60, 120, 180, 240, 300, 360].map(x => `hsl(${x} 90% 55%)`)})`, `linear-gradient(90deg,hsl(${h} 0% ${l}%),hsl(${h} 100% ${l}%))`, `linear-gradient(90deg,#000,hsl(${h} ${s}% 50%),#fff)`];
     box.querySelectorAll('input').forEach((e, i) => e.style.setProperty('--t', g[i]));
   }
   function shop() {
-    const m = Bank.left(); $('mn').textContent = yen(m);
-    $('items').innerHTML = ITEMS.map(([id, name]) => {
+    const m = Bank.left(); cash('mn', 'mu', m);
+    $('items').innerHTML = ITEMS.map(([id]) => {
       const own = Bank.has(id), c = Bank.col(id), on = own && openId === id;
-      return `<li data-id="${id}"><div class="it"><i style="background:${c}"></i><span>${name}</span><button id="b-${id}" ${own ? `aria-expanded="${on}"` : m < PRICE ? 'disabled' : ''}>${own ? on ? '閉じる' : '色を変える' : m < PRICE ? `あと${yen(PRICE - m)}万円` : `${yen(PRICE)}万円で買う`}</button></div>` +
+      return `<li data-id="${id}"><div class="it"><i style="background:${c}"></i><span>${label(id)}</span><button id="b-${id}" ${own ? `aria-expanded="${on}"` : m < PRICE ? 'disabled' : ''}>${own ? msg(on ? 'close' : 'chg') : m < PRICE ? msg('more', yen(PRICE - m)) : msg('buy', yen(PRICE))}</button></div>` +
         (on ? `<div class="pal">${pal('h', mix)}</div>` : '') + '</li>';
     }).join(''); tone();
   }
@@ -647,7 +647,7 @@ function start3D() {
   $('items').onclick = e => {
     const b = e.target.closest('button'); if (!b) return; const id = b.closest('li').dataset.id;
     if (b.dataset.c) return choose(b.dataset.c);
-    if (b.className === 'rs') return choose(ITEMS.find(x => x[0] === id)[2]);
+    if (b.className === 'rs') return choose(ITEMS.find(x => x[0] === id)[1]);
     if (!Bank.has(id)) { if (!Bank.buy(id)) return; Snd.wake(); Snd.cash(); openId = id; } else openId = openId === id ? null : id;
     if (openId) mix = hsl(Bank.col(openId)); shop();
     const n = $('b-' + id); n.focus({ preventScroll: true }); if (openId) n.closest('li').scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
@@ -655,9 +655,10 @@ function start3D() {
   $('items').oninput = e => { const i = +e.target.id.slice(2); mix[i] = +e.target.value; Bank.set(openId, hex(...mix)); tone(); };
   $('toShop').onclick = () => { openId = null; shop(); document.body.classList.add('shop'); $('items').scrollTop = 0; fit(); };
   $('shopHome').onclick = () => { document.body.classList.remove('shop'); fit(); };
-  Bank.onpaint(() => { paint(); if (document.body.classList.contains('shop')) $('mn').textContent = yen(Bank.left()); });
+  Bank.onpaint(() => { paint(); if (document.body.classList.contains('shop')) cash('mn', 'mu', Bank.left()); });
 
   /* ----- 動画をつくる ----- */
+  let step = 1; // 動画の画面の段。1：単語、2：色、3：作る
   let filming = false, job = 0, film = null, shape = 'wide', saver = null, busy = false;
   const say = t => { $('mt').innerHTML = phrase(t); };
   const colors = () => ({ word: inks.f, shade: CH.map((_, i) => Bank.col('s' + i)), side: inks.e, course: Bank.col('course'), rimB: Bank.col('rimB'), rimW: Bank.col('rimW'), edge: inks.r, text });
@@ -678,7 +679,6 @@ function start3D() {
     shade($('tc'), tcol(tk), tmix);
   }
   function tset() { tmix = hsl(tcol(tk)); tmix.forEach((v, i) => $('t-' + i).value = v); tshow(); }
-  $('tc').innerHTML = pal('t', tmix);
   $('tw').onclick = e => { const b = e.target.closest('button'); if (b) { tw = +b.dataset.w; tset(); } };
   $('tk').onclick = e => { const b = e.target.closest('button'); if (b) { tk = b.dataset.k; tset(); } };
   $('tc').onclick = e => { const b = e.target.closest('button'); if (b) { dye(b.dataset.c || T0[tk]); tset(); } };
@@ -690,21 +690,21 @@ function start3D() {
   }
   function stand(text) { // 作る前の画面
     $('after').hidden = true; $('mk').hidden = $('shape').hidden = false; $('mk').disabled = false; $('mb').style.transform = ''; $('mcv').hidden = false;
-    if (!window.Movie || !Movie.kind()) { $('mk').disabled = true; return say(window.Movie ? 'この端末のブラウザーでは動画を作れません。' : '動画の部品を読み込めませんでした。ページを開き直してください。'); }
-    Movie.still($('mcv'), shape, colors()); say(text || '約11秒の動画を作ります。');
+    if (!window.Movie || !Movie.kind()) { $('mk').disabled = true; return say(msg(window.Movie ? 'm1' : 'm2')); }
+    Movie.still($('mcv'), shape, colors()); say(text || msg('m3'));
   }
   async function make() {
     if (busy) return; const A = window.AudioContext || window.webkitAudioContext, ac = new A(), me = ++job; busy = true; // 音は、押した瞬間に用意しないと鳴らない
-    $('mk').disabled = true; $('shape').hidden = true; say('動画を作っています。画面はこのままにしてください。');
+    $('mk').disabled = true; $('shape').hidden = true; say(msg('m4'));
     try {
       ac.resume().catch(() => {});
       const r = await Movie.record({ canvas: $('mcv'), shape, col: colors(), ac, OAC: Tune.OAC, parts: Snd.parts, sr: Tune.SR, voice: await Snd.cycle(), speak: Snd.on, tick: p => { $('mb').style.transform = `scaleX(${p})`; }, alive: () => job === me && !document.hidden });
-      if (job === me && !r) stand('画面を離れたので、作るのを止めました。もう一度押してください。');
+      if (job === me && !r) stand(msg('m5'));
       else if (r && job === me) {
         film = { blob: r.blob, ext: r.ext, url: URL.createObjectURL(r.blob) }; $('mvd').poster = $('mcv').toDataURL('image/jpeg', .8); $('mcv').hidden = true; $('mcv').width = $('mcv').height = 0;
-        $('mvd').src = film.url; $('mvd').hidden = false; $('mk').hidden = true; $('after').hidden = false; $('sv2').disabled = false; say(film.ext === 'mp4' ? 'できました。「共有する」を押して「ビデオを保存」を選ぶと、写真に入ります。' : 'できました。この端末で作れる形式は、写真に入らないことがあります。');
+        $('mvd').src = film.url; $('mvd').hidden = false; $('mk').hidden = true; $('after').hidden = false; $('sv2').disabled = false; say(msg(film.ext === 'mp4' ? 'm6' : 'm7'));
       }
-    } catch (e) { console.error(e); if (job === me) stand('動画を作れませんでした。もう一度押してください。'); }
+    } catch (e) { console.error(e); if (job === me) stand(msg('m8')); }
     finally { busy = false; ac.close().catch(() => {}); if (filming && !film && job !== me) stand(); }
   }
   // 端末の共有画面を開く。ページから直接開けなければ、claude の保存を使う（iPhoneアプリでは、これが共有画面になる）
@@ -720,48 +720,72 @@ function start3D() {
   }
   async function keep() {
     if (!film) return; const f = film; $('sv2').disabled = true; let m;
-    try { await send(f, `pdca-cycle.${f.ext}`); m = '写真などに入ったら「ホーム」を押してください。作るために使ったデータを消します。'; }
+    try { await send(f, `pdca-cycle.${f.ext}`); m = msg('m9'); }
     catch (e) {
       const c = e && e.code;
-      m = c === 'declined' ? '共有をやめました。動画はまだ残っています。' : c === 'rate_limited' ? '共有の画面がもう開いています。少し待ってから押してください。' : c === 'host_unavailable' ? 'このアプリからは共有できません。ブラウザーで開いて共有してください。' : '共有できませんでした。少し待ってから、もう一度押してください。';
+      m = msg(c === 'declined' ? 'm10' : c === 'rate_limited' ? 'm11' : c === 'host_unavailable' ? 'm12' : 'm13');
     }
     if (film === f) { $('sv2').disabled = false; say(m); } // 共有の画面を閉じてしまってもやり直せるように、動画はホームへ戻るまで残す
   }
   // 単語えらび。選ぶ画面は端末のもの（<select>）をそのまま使う。選んだ単語は、次に開いたときも残す
   const HOME = [['plan', '計画する'], ['do', '行う・実行する'], ['check', '確認する・点検する'], ['action', '実行する・対処する']], big = w => w[0].toUpperCase() + w.slice(1), text = ['Plan', 'Do', 'Check', 'Action'];
+  const LIST8 = l => [...new Set(CH.flatMap(c => (l[c] || []).map(g => g[0])))]; // 分類の名前を、出てくる順に並べたもの
+  let means = null; // 選んだ言語での意味 { 単語: 意味 }。日本語は words.js のもの、英語は意味なし
+  async function learn() {
+    const l = Lang.now, a = await Lang.means(); if (l !== Lang.now || !a || !window.PDCA_WORDS) return;
+    means = {}; let i = 0; for (const c of CH) for (const g of PDCA_WORDS[c]) for (const x of g[1]) means[x[0]] = a[i++]; means.l = l;
+    if (filming && step === 1) choose4();
+  }
+  const mean = ([w, m]) => Lang.ja ? m : means && means.l === Lang.now && means[w] || '';
   function choose4() {
-    const list = window.PDCA_WORDS || {}; let kept = []; try { kept = JSON.parse(localStorage.getItem('pdca-words')) || []; } catch (e) {}
+    const list = window.PDCA_WORDS || {}, G = LIST8(list); let kept = []; try { kept = JSON.parse(localStorage.getItem('pdca-words')) || []; } catch (e) {}
     $('wl').innerHTML = CH.map((c, i) => {
-      const opt = ([w, m]) => `<option value="${w}">${big(w)}　${m}</option>`;
-      return `<label><b>${c}</b><select id="w-${i}" aria-label="${c}の単語">${opt(HOME[i])}${(list[c] || []).map(([g, ws]) => `<optgroup label="${g}">${ws.filter(x => x[0] !== HOME[i][0]).map(opt).join('')}</optgroup>`).join('')}</select></label>`;
+      const opt = x => `<option value="${x[0]}">${big(x[0])}${mean(x) && '　' + mean(x)}</option>`;
+      return `<label><b>${c}</b><select id="w-${i}" aria-label="${c}: ${msg('pickw')}">${opt(HOME[i])}${(list[c] || []).map(([g, ws]) => `<optgroup label="${msg('gc' + G.indexOf(g))}">${ws.filter(x => x[0] !== HOME[i][0]).map(opt).join('')}</optgroup>`).join('')}</select></label>`;
     }).join('');
     CH.forEach((_, i) => { const e = $('w-' + i); if (typeof kept[i] === 'string') e.value = kept[i]; if (e.selectedIndex < 0) e.selectedIndex = 0; text[i] = big(e.value); });
   }
   $('wl').onchange = () => { CH.forEach((_, i) => { text[i] = big($('w-' + i).value); }); try { localStorage.setItem('pdca-words', JSON.stringify(CH.map((_, i) => $('w-' + i).value))); } catch (e) {} stand(); };
-  let step = 1; // 1：単語、2：色、3：作る
-  const go = n => { step = n; $('mv').dataset.step = n; $('mvBack').textContent = n === 2 ? '単語を選ぶ' : '色を決める'; if (n === 2) { tset(); $('tp').scrollTop = 0; } };
+  const go = n => { step = n; $('mv').dataset.step = n; $('mvBack').textContent = msg(n === 2 ? 'pickw' : 'pickc'); if (n === 2) { tset(); $('tp').scrollTop = 0; } };
   $('nx').onclick = () => go(2); $('nx2').onclick = () => go(3);
   $('mvBack').onclick = () => { if (step === 3) { purge(); stand(); } go(step - 1); };
-  $('toMovie').onclick = () => { filming = true; Snd.tidy(); choose4(); go(1); $('mv').hidden = false; stand(); document.fonts?.load(`400 90px "Dela Gothic One"`, 'PlanDoCheckActionPDCA').then(() => { if (filming && !busy && !film) stand(); }, () => {}); };
+  $('toMovie').onclick = () => { filming = true; Snd.tidy(); choose4(); learn(); go(1); $('mv').hidden = false; stand(); document.fonts?.load(`400 90px "Dela Gothic One"`, 'PlanDoCheckActionPDCA').then(() => { if (filming && !busy && !film) stand(); }, () => {}); };
   $('mvHome').onclick = () => { purge(); filming = false; $('mv').hidden = true; };
   $('shape').onclick = e => { const b = e.target.closest('button'); if (!b) return; shape = b.id.slice(2); [...$('shape').children].forEach(x => x.setAttribute('aria-pressed', x === b)); stand(); };
   $('mk').onclick = make; $('sv2').onclick = keep; $('rm').onclick = () => { purge(); stand(); };
   if (window.claude && window.claude.use) window.claude.use('downloads').then(d => { saver = d; }, () => {});
   Bank.cloud().catch(e => console.warn('save', e));
 
+  /* ----- 言語：選び直したら、その場で作っている文をすべて作り直す ----- */
+  function title() { // 題名が画面の幅に入りきらない言語では、入る大きさまで縮める
+    const h = document.querySelector('h1'); h.style.fontSize = ''; const r = document.createRange(), w = Math.max(...[...h.children].map(e => { r.selectNodeContents(e); return r.getBoundingClientRect().width; })), m = h.clientWidth;
+    if (w > m && m) h.style.fontSize = Math.floor(parseFloat(getComputedStyle(h).fontSize) * m / w) + 'px';
+  }
+  function relang() {
+    $('snd').textContent = msg(Snd.on ? 'on' : 'off'); $('ru').textContent = Lang.unit(1); slot.forEach(e => e.u.textContent = Lang.ja ? '周' : '');
+    $('vs').innerHTML = VS.map(([w, l]) => `<button id="v-${w}" aria-pressed="${w === Snd.who}">${msg(l)}</button>`).join('');
+    $('tc').innerHTML = pal('t', tmix); cash('sv', 'su', shown); cash('mn', 'mu', Bank.left()); ren.domElement.setAttribute('aria-label', document.title);
+    noteT = 0; board(); ui(); title();
+    const big = getComputedStyle(document.documentElement).getPropertyValue('--big'), l = Lang.now; // 見出しの書体は後から届くので、届いたら描き直す
+    document.fonts?.load(`400 64px ${big}`, msg('cyc2') + document.title + '0123456789').then(() => { if (l === Lang.now) { board(); title(); fit(); } }, () => {});
+  }
+  $('ls').innerHTML = Lang.LIST.map(([k, n]) => `<option value="${k}" lang="${k}">${n}</option>`).join(''); $('ls').value = Lang.now;
+  $('ls').onchange = e => { Lang.set(e.target.value); relang(); fit(); e.target.blur(); };
+  addEventListener('resize', title);
+
   const ro = new ResizeObserver(fit); ro.observe(stage); fit();
   paint();
   for (let q = 0; q < 4; q++) { car.forEach((a, k) => { a.let3.material = skin[k][q]; a.g.visible = true; }); if (!q) B[0].life = 1; moveBits(0); ren.render(sc, cam); } B[0].life = 0;
-  board(); document.fonts?.load('400 64px "Dela Gothic One"', 'サイクル0123456789').then(board, () => {});
-  $('load').remove(); if (S.rs.length) { home = false; document.body.classList.remove('home'); fit(); board(); $('hint').hidden = false; if (!S.over) { S.rs.forEach(o => place(o.c, o)); car.forEach((a, k) => { const o = S.rs.find(o => o.c === k); a.g.visible = !!o && o.st !== 'gone'; }); hold('ページが読み直されました。押すと、続きから始めます。'); } } ui();
+  board(); relang();
+  $('load').remove(); if (S.rs.length) { home = false; document.body.classList.remove('home'); fit(); board(); $('hint').hidden = false; if (!S.over) { S.rs.forEach(o => place(o.c, o)); car.forEach((a, k) => { const o = S.rs.find(o => o.c === k); a.g.visible = !!o && o.st !== 'gone'; }); hold(msg('hold2')); } } ui();
   requestAnimationFrame(frame);
 }
 
 function boot(d) {
   const r = d && d.S && d.S.ver === 5 && d.S.rs.length ? d.S : Run.load(); if (r) S = r;
-  if (!window.THREE) { $('load').textContent = '3D表示の部品を読み込めませんでした。通信を確かめて、ページを開き直してください。'; return; }
+  if (!window.THREE) { $('load').textContent = msg('e1'); return; }
   try { start3D(); if (S.over) result(); }
-  catch (e) { console.error(e); $('load') && ($('load').textContent = 'この端末のブラウザーでは3D表示（WebGL）を始められませんでした。'); }
+  catch (e) { console.error(e); $('load') && ($('load').textContent = msg('e2')); }
 }
 const hot = window.claude?.hot;
 hot?.snapshot?.(() => ({ S }));
