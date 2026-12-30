@@ -1,0 +1,743 @@
+{
+const $ = id => document.getElementById(id);
+const stage = $('stage'), CH = ['P', 'D', 'C', 'A'], WORD = ['Plan', 'Do', 'Check', 'Act'], YOMI = ['プラン', 'ドゥー', 'チェック', 'アクション'];
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+let S = Core.make(), home = true;
+
+/* ----- 貯金と、買った色 -----
+   earn＝これまでに稼いだ合計（万円）、own＝買ったもの {id:{c:色, t:変えた時刻}}。残りは「合計 − 買った数×値段」で出す。
+   この形なら、端末の中と、ログインした人専用の保存場所（db）のどちらが古くても、大きいほう・新しいほうを合わせるだけで済む */
+const PRICE = 850;
+const ITEMS = [...CH.map((c, i) => ['f' + i, c + 'の色', '#080808']), ...CH.map((c, i) => ['e' + i, c + 'の側面の色', '#ffffff']), ...CH.map((c, i) => ['s' + i, c + 'の影の色', '#a6a6a6']), ['course', 'コースの色', '#ffffff'], ['rimB', 'コースの縁の色（黒）', '#0c0c0c'], ['rimW', 'コースの縁の色（白）', '#ffffff'], ['logo', '真ん中のPDCAの色', '#ffffff'], ['disc', '真ん中の台の色', '#1b1b1b'], ['ring', '真ん中の台の縁の色', '#ffffff']];
+const Bank = (() => {
+  const KEY = 'pdca-save', d = { earn: 0, own: {} }; let paint = () => {}, doc = null, timer = 0, busy = false, again = false;
+  function merge(x) {
+    if (!x || typeof x !== 'object') return;
+    if (Number.isFinite(x.earn) && x.earn > d.earn) d.earn = Math.floor(x.earn);
+    for (const [id] of ITEMS) { const o = x.own && x.own[id]; if (o && /^#[0-9a-f]{6}$/i.test(o.c) && Number.isFinite(o.t) && (!d.own[id] || o.t > d.own[id].t)) d.own[id] = { c: o.c, t: o.t }; }
+  }
+  try { merge(JSON.parse(localStorage.getItem(KEY))); } catch (e) {}
+  const plain = () => JSON.parse(JSON.stringify(d));
+  async function push() { // 先に読んで合わせてから書く。同時に書くのは1つだけ
+    if (!doc) return; if (busy) { again = true; return; } busy = true;
+    try { const q = await doc.get(); if (!(q.metadata && q.metadata.fromCache)) { if (q.exists) merge(q.data()); if (!q.exists || JSON.stringify(q.data()) !== JSON.stringify(d)) await doc.set(plain()); } } catch (e) { console.warn('save', e); }
+    busy = false; if (again) { again = false; push(); }
+  }
+  let later = false;
+  const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) {} };
+  function save(wait = 1200) { keep(); clearTimeout(timer); timer = setTimeout(push, wait); }
+  async function cloud() {
+    if (!window.claude || !window.claude.use) return;
+    const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]); const id = db && user && await user.id(); if (!id) return;
+    doc = db.doc(`data/users/${id}/save`); await push(); keep(); paint();
+  }
+  const left = () => Math.max(0, d.earn - PRICE * Object.keys(d.own).length);
+  return {
+    left, cloud, onpaint(f) { paint = f; }, has: id => !!d.own[id], col: id => d.own[id] ? d.own[id].c : ITEMS.find(x => x[0] === id)[2],
+    // 同じ売上を2度数えない。滑っている間は端末の中にだけ書き、通信は結果が出てからにする
+    deposit(send) { const v = S.sales - (S.banked || 0); if (v > 0) { S.banked = S.sales; d.earn += v; later = true; keep(); } if (send && later) { later = false; save(); } },
+    buy(id) { if (d.own[id] || left() < PRICE) return false; d.own[id] = { c: this.col(id), t: Date.now() }; save(200); paint(); return true; },
+    set(id, c) { if (!d.own[id]) return; d.own[id] = { c, t: Date.now() }; save(); paint(); }
+  };
+})();
+/* ----- 途中の記録 -----
+   端末がページを読み直しても続きから遊べるように、滑っている間は1秒ごとに今の状態を控える */
+const Run = {
+  save() { try { S.rs.length && !S.over ? sessionStorage.setItem('pdca-run', JSON.stringify({ t: Date.now(), S })) : sessionStorage.removeItem('pdca-run'); } catch (e) {} },
+  load() { try { const d = JSON.parse(sessionStorage.getItem('pdca-run')); return d && d.S && d.S.ver === 5 && Date.now() - d.t < 18e5 ? d.S : null; } catch (e) { return null; } }
+};
+addEventListener('pagehide', () => { Bank.deposit(true); Run.save(); });
+
+/* ----- 音 ----- */
+const VS = [['nemoF', '女性'], ['kurono', '男性1'], ['nemoM', '男性2']];
+const Snd = (() => {
+  let ac, out, bus, noise, src = null, gains = [], on = true, seen = 0, seenAt = 0, stuck = false, who = 'nemoF';
+  try { const w = localStorage.getItem('pdca-voice'); if (VOICE[w]) who = w; } catch (e) {}
+  const parts = [], said = {};
+  // 読み上げと曲は、最初の操作より前に用意しておく（遊び始めのもたつきを防ぐ）
+  async function prepare() {
+    const o = new Tune.OAC(1, 1, Tune.SR);
+    for (const [w] of VS) for (const k of CH) {
+      const b = atob(VOICE[w][k]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+      await new Promise(ok => { const p = o.decodeAudioData(u.buffer, x => { said[w + k] = x; ok(); }, ok); p && p.catch && p.catch(ok); });
+    }
+    for (let n = 0; n < 4; n++) { const y = await Tune.part(n), b = o.createBuffer(1, y.length, Tune.SR); b.getChannelData(0).set(y); parts[n] = b; await new Promise(r => setTimeout(r, 30)); }
+  }
+  prepare().catch(e => console.error(e));
+  function wake() {
+    try {
+      if (ac && stuck) { ac.close().catch(() => {}); ac = null; src = null; stuck = false; } // 端末側で止められたまま戻らないときは作り直す
+      if (!ac) {
+        const A = window.AudioContext || window.webkitAudioContext;
+        if (!A) return;
+        ac = new A();
+        out = ac.createGain(); out.gain.value = on ? 1 : 0;
+        const lim = ac.createDynamicsCompressor(); lim.threshold.value = -8; out.connect(lim); lim.connect(ac.destination);
+        bus = ac.createGain(); bus.gain.value = .5; bus.connect(out);
+        noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+        ac.onstatechange = () => { if (ac && ac.state !== 'running' && !document.hidden) ac.resume().catch(() => {}); };
+        seenAt = 0; low = 0; yell = [];
+      }
+      if (ac.state !== 'running') ac.resume().catch(() => {});
+    } catch (e) {}
+  }
+  // 声が出ている間だけ曲を小さくする。声が重なったら、遅く終わるほうに合わせる
+  let low = 0;
+  function duck(d) {
+    if (!src) return;
+    const g = bus.gain, t = ac.currentTime; low = Math.max(low, t + d);
+    g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.setTargetAtTime(.3, t, .03); g.setTargetAtTime(.5, low, .12); // 曲が消えたように聞こえない程度に下げる
+  }
+  // 文句は、選んでいない声のどれかで早口に言う（lines.js）。同時に出すのは2人まで
+  let yell = [];
+  function hushVoice(o) { const t = ac.currentTime; o.g.gain.setTargetAtTime(0, t, .02); o.s.stop(t + .12); }
+  function gripe(key, c) {
+    if (!on || !ac || !window.LINES) return;
+    const rest = VS.filter(v => v[0] !== who), w = rest[c % rest.length][0], id = w + key, at = ac, code = window.LINES[w] && window.LINES[w][key];
+    if (!code) return;
+    const go = b => {
+      if (!b || ac !== at) return;
+      if (yell.length > (key[0] === 'x' ? 2 : 1)) return; // しゃべっている途中の声は切らない。混みあったら吹き出しだけにする
+      const s = ac.createBufferSource(), g = ac.createGain(), o = { s, g }; s.buffer = b; g.gain.value = .9; s.connect(g); g.connect(out); s.start(); yell.push(o); duck(b.duration);
+      s.onended = () => { yell = yell.filter(x => x !== o); };
+    };
+    if (said[id]) return go(said[id]);
+    const old = Object.keys(said).filter(k => k.length > 7 && /\d/.test(k.slice(-3))); if (old.length > 24) delete said[old[0]]; // ためすぎない
+    const b = atob(code), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+    const p = ac.decodeAudioData(u.buffer, x => { said[id] = x; go(x); }, () => {}); p && p.catch && p.catch(() => {});
+  }
+  function shut() { yell.forEach(hushVoice); yell = []; }
+  function say(i, w = who) {
+    const b = said[w + CH[i]]; if (!on || !ac || !b) return 0;
+    duck(b.duration);
+    const s = ac.createBufferSource(); s.buffer = b; s.connect(out); s.start(); return b.duration;
+  }
+  function crash(big) {
+    if (!ac) return;
+    const t = ac.currentTime, s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    s.buffer = noise; f.type = 'lowpass'; f.frequency.setValueAtTime(5000, t); f.frequency.exponentialRampToValueAtTime(200, t + .4);
+    g.gain.setValueAtTime(big ? .8 : .4, t); g.gain.exponentialRampToValueAtTime(.001, t + (big ? .45 : .16));
+    s.connect(f); f.connect(g); g.connect(out); s.start(t); s.stop(t + .5);
+  }
+  function ding(list, gap, type, vol, delay) {
+    if (!ac) return;
+    list.forEach((m, i) => {
+      const t = ac.currentTime + delay + i * gap, o = ac.createOscillator(), g = ac.createGain(), l = i === list.length - 1 ? .8 : .3;
+      o.type = type; o.frequency.value = 440 * 2 ** ((m - 69) / 12); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .01); g.gain.exponentialRampToValueAtTime(.001, t + l);
+      o.connect(g); g.connect(out); o.start(t); o.stop(t + l + .05);
+    });
+  }
+  // 最初の1文字から結果が出るまで、曲は止めずに流し続ける
+  function play(n, v, fast) {
+    if (!ac) return;
+    const now = performance.now();
+    if (ac.currentTime !== seen) { seen = ac.currentTime; seenAt = now; stuck = false; }
+    else if (seenAt && now - seenAt > 1500 && !document.hidden) { stuck = true; seenAt = now; ac.resume().catch(() => {}); }
+    if (!document.hidden && ac.currentTime === seen && now - seenAt > 700) ac.resume().catch(() => {});
+    if (!src) {
+      if (parts.length < 4) return;
+      const t = ac.currentTime + .03; bus.gain.cancelScheduledValues(t); bus.gain.setValueAtTime(.5, t); gains = [];
+      src = parts.map((b, i) => {
+        const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = b; s.loop = true; g.gain.value = i ? 0 : 1; s.connect(g); g.connect(bus); s.start(t); gains.push({ g, v: i ? 0 : 1 }); return s;
+      });
+    }
+    gains.forEach((e, i) => { const w = !i || n > i ? 1 : 0; if (w !== e.v) { e.v = w; e.g.gain.setTargetAtTime(w, ac.currentTime, .06); } });
+    const r = 1 + Math.round(Math.min(1, v / 20) * 8 + (fast ? 5 : 0)) / 100;
+    if (src.r !== r) { src.r = r; src.forEach(s => s.playbackRate.setTargetAtTime(r, ac.currentTime, .3)); }
+  }
+  function stop() {
+    if (!src) return;
+    const t = ac.currentTime, old = src; src = null;
+    gains.forEach(e => { e.g.gain.cancelScheduledValues(t); e.g.gain.setTargetAtTime(0, t, .05); }); old.forEach(s => s.stop(t + .4));
+  }
+  // 音を出す設定なのに、音の時計が止まったまま戻らないとき true。直せない端末もあるので、知らせるのは1ゲームに2回まで
+  let told = 0;
+  function lost() { if (!on || told > 1 || document.hidden || !(stuck || !ac && Tune.OAC)) return false; told++; return true; }
+  return {
+    lost, fresh() { told = 0; }, wake, say, gripe, shut, crash, play, stop,
+    cash() { ding([95, 100], .07, 'square', .07, .1); },
+    chime() { ding([84, 91], .1, 'triangle', .16, .28); },
+    finish() { stop(); ding([72, 76, 79, 84, 88], .09, 'square', .13, .08); },
+    get who() { return who; }, get on() { return on; }, get parts() { return parts.length === 4 ? parts.map(b => b.getChannelData(0)) : []; },
+    cycle() { const o = new Tune.OAC(1, 1, Tune.SR), b = atob(VOICE[who].L), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new Promise(ok => { const p = o.decodeAudioData(u.buffer, ok, () => ok(null)); p && p.catch && p.catch(() => {}); }); },
+    tidy() { stop(); shut(); for (const k in said) if (!VS.some(v => CH.some(c => k === v[0] + c))) delete said[k]; }, // 遊んでいる間にためた文句の音を手放す
+    pick(w) { who = w; try { localStorage.setItem('pdca-voice', w); } catch (e) {} let d = 0; CH.forEach((_, i) => { setTimeout(() => { if (who === w) say(i, w); }, d); d += 680; }); },
+    toggle() { on = !on; if (out) out.gain.value = on ? 1 : 0; return on; },
+    pause(p) { if (ac) (p ? ac.suspend() : ac.resume()).catch(() => {}); }
+  };
+})();
+
+/* ----- 画面の部品 ----- */
+$('slots').innerHTML = CH.map((c, i) => `<li><b>${c}</b><span class="n"><span>0</span><small>周</small></span><p></p><u><s></s></u></li>`).join('');
+const slot = [...$('slots').children].map(li => ({ li, n: li.querySelector('.n span'), p: li.querySelector('p'), s: li.querySelector('s') }));
+let note = '', noteT = 0;
+function hint(t, sec = 1.8) { note = t; noteT = sec; ui(); }
+const yen = v => v.toLocaleString('ja-JP');
+let shown = 0;
+// 改行してよい場所（<wbr>）を入れる。iPhoneは言葉の切れ目で改行する機能がないので、自分で決める。
+// 「ひらがなの直後に、漢字・カタカナ・数字・英字が来るところ」で切る。1つの言葉になっているものは切らない
+const ONE = /追い越|入れ替|組み直|立て直|見直|くり返|抜き返|増え方|やり方|たどり着|か所|話にならない/g;
+// 文の終わり（。）ごとに .sn でくるむ。結果では1文ずつ改行、案内文では入りきらないときだけ改行する。
+// 1文が長いときは、まず「、」の後ろ（.cl の境目）で切る
+const phrase = t => (t.match(/[^。]+。?/g) || []).map(x => `<span class="sn">${(x.match(/^(ただ|まず|次は)、[^、]+、?|[^、]+、?/g) || []).map(y => `<span class="cl">${words(y)}</span>`).join('')}</span>`).join('');
+const words = t => { const no = new Set(); for (const m of t.matchAll(ONE)) for (let k = 1; k < m[0].length; k++) no.add(m.index + k);
+  let o = ''; for (let k = 0; k < t.length; k++) { if (k && !no.has(k) && cut(t, k)) o += '<wbr>'; o += t[k]; } return o; };
+const cut = (t, k) => /[ぁ-ん]/.test(t[k - 1]) && /[^ぁ-んー、。・]/.test(t[k]) || /[もにくがて]/.test(t[k - 1]) && /^(つぶれ|しないうち|ためこ|そろって|まわ)/.test(t.slice(k));
+const rate10 = q => q === 10 ? '元どおり' : q + '割';
+/* 4文字とも流れたら、画面とは別に最後まで先に計算しておく。1コマに少しずつ進めるので、動きは詰まらない。
+   計算が終わったらスキップを押せる。物理は毎回同じ答えになるので、待って見た結果と変わらない */
+const Ahead = {
+  of: null, end: null,
+  ready() { return this.of === S && !S.over && this.end.over; },
+  work() {
+    if (S.next < 4 || S.over) return;
+    if (this.of !== S) { this.of = S; this.end = JSON.parse(JSON.stringify(S)); }
+    for (let i = 0; i < 1500 && !this.end.over; i++) Core.step(this.end);
+  },
+  take() { this.end.banked = S.banked; S = this.end; this.of = this.end = null; } // 貯金に入れ終わった分は、今の値を引きつぐ
+};
+function ui() {
+  const q = Core.share(S); $('sr').hidden = q === 10; if (q < 10) $('sr').textContent = '増え方 ' + rate10(q);
+  if (shown !== S.sales) { shown = S.sales < shown ? S.sales : Math.min(S.sales, shown + Math.max(5, Math.ceil((S.sales - shown) * .12))); $('sv').textContent = yen(shown); }
+  slot.forEach((e, i) => {
+    const o = S.rs.find(o => o.c === i);
+    const c = o ? (o.st === 'run' ? 'run' : o.st === 'gone' ? 'gone' : 'stop') : i === S.next ? 'next' : '';
+    if (e.li.className !== c) e.li.className = c;
+    const t = o ? (o.st === 'gone' ? '砕けた' : ['', 'ヒビ小', 'ヒビ大'][o.give + o.take] || (o.st === 'run' ? '滑走中' : '停止')) : i === S.next ? '次に流す' : '待機';
+    if (e.p.textContent !== t) e.p.textContent = t;
+    const n = String(o ? o.laps : 0);
+    if (e.n.textContent !== n) e.n.textContent = n;
+  });
+  const wait = S.next < 4;
+  const t = noteT > 0 ? note : wait ? (S.next ? `次は「${CH[S.next]}」。間を見て左へスワイプ` : '左へすばやくスワイプして「P」を流す') : '';
+  if ($('ht').textContent !== t) $('ht').innerHTML = phrase(t);
+  $('hint').classList.toggle('off', !wait || noteT > 0);
+  $('tl').hidden = S.over || home; $('ff').disabled = wait; $('sk').disabled = !Ahead.ready();
+}
+function result() {
+  const n = [0, 0, 0, 0];
+  S.rs.forEach(o => n[o.c] = o.laps);
+  const m = Math.max(1, ...n);
+  $('rc').textContent = Core.cycles(S); $('rs').textContent = yen(S.sales); $('rd').hidden = !S.lost; $('rd').textContent = `順番の入れ替わりで ${yen(S.lost)}万円 減`; shown = S.sales; $('sv').textContent = yen(shown);
+  $('rl').innerHTML = WORD.map((w, i) => `<dt>${w}</dt><dd class="b"><span style="width:${n[i] / m * 100}%"></span></dd><dd class="v">${n[i]}<em>回</em></dd>`).join('');
+  $('cm').innerHTML = comment(n, S.rs.filter(o => o.st === 'gone').map(o => o.c), S.sales, Object.keys(S.flip), S.lost).map(t => `<span>${phrase(t)}</span>`).join('');
+  Bank.deposit(true); Run.save(); $('rb').textContent = `貯金 ${yen(Bank.left())}万円`;
+  $('res').hidden = false; Snd.finish();
+  $('retry').focus({ preventScroll: true });
+}
+
+function start3D() {
+  const T = THREE, { R, r, LIN, LOUT, TAU } = Core;
+  const ren = new T.WebGLRenderer({ antialias: true, alpha: true });
+  ren.outputEncoding = T.sRGBEncoding;
+  ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFSoftShadowMap;
+  let pr = Math.min(devicePixelRatio || 1, 2), slow = 0; ren.setPixelRatio(pr);
+  ren.domElement.setAttribute('role', 'img');
+  ren.domElement.setAttribute('aria-label', '円いボブスレーコースを上から見た画面');
+  stage.prepend(ren.domElement);
+  const sc = new T.Scene(), cam = new T.PerspectiveCamera(32, 1, 1, 200);
+  sc.add(new T.HemisphereLight(0xffffff, 0x444444, .4));
+  const sun = new T.DirectionalLight(0xffffff, .62);
+  sun.position.set(-9, 17, 5); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+  Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 4, far: 40 });
+  sun.shadow.bias = -.0006; sun.shadow.normalBias = .04;
+  sc.add(sun);
+
+  /* コース：溝の面 */
+  const pt = (th, ph, k = r) => new T.Vector3((R + k * Math.sin(ph)) * Math.sin(th), r - k * Math.cos(ph), (R + k * Math.sin(ph)) * Math.cos(th));
+  function shell(k) {
+    const NU = 180, NV = 28, p = [], uv = [], ix = [];
+    for (let i = 0; i <= NU; i++) for (let j = 0; j <= NV; j++) {
+      p.push(...pt(i / NU * TAU, LIN + (LOUT - LIN) * j / NV, k).toArray()); uv.push(i / NU, j / NV);
+    }
+    for (let i = 0; i < NU; i++) for (let j = 0; j < NV; j++) {
+      const a = i * (NV + 1) + j, b = a + NV + 1; ix.push(a, a + 1, b, b, a + 1, b + 1);
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+    g.setIndex(ix); g.computeVertexNormals();
+    return g;
+  }
+  const cv = document.createElement('canvas'); cv.width = 4096; cv.height = 256;
+  { const x = cv.getContext('2d'), Y = ph => 256 * (1 - (ph - LIN) / (LOUT - LIN)), PX = 4096 / (TAU * R);
+    x.fillStyle = '#fff'; x.fillRect(0, 0, 4096, 256);
+    x.fillStyle = '#d2d2d2'; for (const a of [-.62, -.2, .2, .62, 1.05]) x.fillRect(0, Y(a) - 1.5, 4096, 3);
+    x.fillStyle = '#c4c4c4'; for (let i = 0; i < 36; i++) x.fillRect(i * 4096 / 36, 0, 3, 256);
+    x.fillStyle = '#111'; // 出発線の市松模様
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 16; j++) if ((i + j) % 2) x.fillRect(((i - 2) * 16 + 4096) % 4096, j * 16, 16, 16);
+    x.strokeStyle = '#9a9a9a'; x.lineWidth = 11; // 進む向き
+    for (let q = 0; q < 4; q++) for (let k = 0; k < 3; k++) {
+      const X = q * 1024 + 1.9 * PX + k * 36; x.beginPath(); x.moveTo(X + 26, Y(.34)); x.lineTo(X, Y(0)); x.lineTo(X + 26, Y(-.34)); x.stroke();
+    }
+  }
+  const tx = new T.CanvasTexture(cv); tx.encoding = T.sRGBEncoding; tx.wrapS = T.RepeatWrapping; tx.anisotropy = Math.min(8, ren.capabilities.getMaxAnisotropy());
+  const trough = new T.Mesh(shell(r), new T.MeshStandardMaterial({ map: tx, roughness: .6 }));
+  trough.receiveShadow = true; sc.add(trough);
+  /* 影の色：影になっている点から太陽の方向をたどり、いちばん近い文字の影の色を混ぜる。買っていない文字は a=0 で元のまま */
+  const tint = { uP: { value: CH.map(() => new T.Vector3(0, 99, 0)) }, uC: { value: CH.map(() => new T.Vector4()) }, uL: { value: sun.position.clone().normalize() }, uE: { value: new T.Vector2() } };
+  // 影の色を1つも買っていないときは、この計算をまるごと省く
+  const shaded = () => CH.some((_, i) => Bank.has('s' + i));
+  trough.material.customProgramCacheKey = () => shaded() ? 'tint' : 'plain';
+  trough.material.onBeforeCompile = h => {
+    if (!shaded()) return;
+    Object.assign(h.uniforms, tint);
+    h.vertexShader = h.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(position, 1.)).xyz;');
+    h.fragmentShader = h.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; uniform vec3 uP[4]; uniform vec4 uC[4]; uniform vec3 uL; uniform vec2 uE;')
+      .replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>')
+      .replace('#include <tonemapping_fragment>', `float sm = 1. - getShadowMask(), bd = 1.2; vec4 bc = vec4(0.);
+        vec2 rp = vWp.xz + uL.xz * (uE.y - vWp.y) / uL.y; sm *= 1. - smoothstep(uE.x - .3, uE.x - .05, length(rp));
+        for (int i = 0; i < 4; i++) { vec3 d = uP[i] - vWp; float a = dot(d, uL), q = length(d - uL * a); if (a > -.8 && q < bd) { bd = q; bc = uC[i]; } }
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, bc.rgb, sm * bc.a * .9);
+        #include <tonemapping_fragment>`);
+  };
+  // 裏側は透かして、手前の壁に文字が隠れないようにする
+  sc.add(new T.Mesh(shell(r + .1), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .1, side: T.BackSide, depthWrite: false })));
+
+  /* 縁：白黒のしま */
+  const st = document.createElement('canvas'); st.width = 64; st.height = 4;
+  const rims = [];
+  for (const [ph, n] of [[LIN, 20], [LOUT, 36]]) {
+    const t = new T.CanvasTexture(st); t.encoding = T.sRGBEncoding; t.wrapS = T.RepeatWrapping; t.repeat.set(n, 1); rims.push(t);
+    const c = pt(0, ph), m = new T.Mesh(new T.TorusGeometry(c.z, .13, 10, 180), new T.MeshStandardMaterial({ map: t, roughness: .5 }));
+    m.rotation.x = Math.PI / 2; m.position.y = c.y; m.castShadow = true; sc.add(m); if (c.z > tint.uE.value.x) tint.uE.value.set(c.z, c.y);
+  }
+  /* 柱 */
+  const post = new T.MeshStandardMaterial({ color: 0x777777, roughness: .7 });
+  for (let i = 0; i < 12; i++) {
+    const a = (i + .5) / 12 * TAU, m = new T.Mesh(new T.CylinderGeometry(.1, .1, 3, 10), post);
+    m.position.set((R + 1.1) * Math.sin(a), -1.4, (R + 1.1) * Math.cos(a)); sc.add(m);
+  }
+  /* 中央の盤：サイクル数 */
+  const dc = document.createElement('canvas'); dc.width = dc.height = 768;
+  const dt = new T.CanvasTexture(dc); dt.encoding = T.sRGBEncoding; dt.anisotropy = 4;
+  const disc = new T.Mesh(new T.CylinderGeometry(3.75, 3.75, .3, 96), [new T.MeshStandardMaterial({ color: 0x666666 }), new T.MeshStandardMaterial({ map: dt, roughness: .8 }), new T.MeshBasicMaterial({ color: 0 })]);
+  disc.rotation.y = Math.PI / 2; disc.position.y = -.1; disc.receiveShadow = true; sc.add(disc);
+  function board() {
+    const x = dc.getContext('2d'), n = Core.cycles(S);
+    x.save(); x.translate(384, 384); x.rotate(0);
+    x.fillStyle = Bank.col('disc'); x.fillRect(-384, -384, 768, 768);
+    x.strokeStyle = Bank.col('ring'); x.lineWidth = Bank.has('ring') ? 18 : 10; x.beginPath(); x.arc(0, 0, Bank.has('ring') ? 370 : 366, 0, TAU); x.stroke();
+    x.fillStyle = Bank.col('logo'); x.textAlign = 'center'; x.textBaseline = 'middle';
+    disc.material[0].color.set(Bank.has('ring') ? Bank.col('ring') : '#666666'); if (Bank.has('ring')) disc.material[0].color.convertSRGBToLinear();
+    if (home) { x.font = '400 170px "Dela Gothic One","Hiragino Sans",sans-serif'; x.fillText('PDCA', 0, 6); x.restore(); dt.needsUpdate = true; return; }
+    x.font = '400 250px "Dela Gothic One","Hiragino Sans","Noto Sans JP",sans-serif'; x.fillText(n, 0, -40);
+    x.font = '400 64px "Dela Gothic One","Hiragino Sans","Noto Sans JP",sans-serif'; x.fillText('サイクル', 0, 130);
+    x.restore(); dt.needsUpdate = true;
+  }
+
+  /* 立体文字 */
+  function glyph(c) {
+    const s = new T.Shape(), h = new T.Path(), pi = Math.PI, poly = (o, a) => a.forEach((p, i) => i ? o.lineTo(...p) : o.moveTo(...p));
+    if (c === 'P') {
+      poly(s, [[0, 0], [.32, 0], [.32, .4], [.52, .4]]); s.absarc(.52, .8, .4, -pi / 2, pi / 2, false); s.lineTo(0, 1.2); s.lineTo(0, 0);
+      poly(h, [[.32, .67], [.32, .93], [.5, .93]]); h.absarc(.5, .8, .13, pi / 2, -pi / 2, true); h.lineTo(.32, .67); s.holes.push(h);
+    } else if (c === 'D') {
+      poly(s, [[0, 0], [.38, 0]]); s.absarc(.38, .6, .6, -pi / 2, pi / 2, false); s.lineTo(0, 1.2); s.lineTo(0, 0);
+      poly(h, [[.32, .3], [.32, .9], [.38, .9]]); h.absarc(.38, .6, .3, pi / 2, -pi / 2, true); h.lineTo(.32, .3); s.holes.push(h);
+    } else if (c === 'C') {
+      const a = .72; s.absarc(.6, .6, .62, a, TAU - a, false); s.absarc(.6, .6, .29, TAU - a, a, true); s.closePath();
+    } else {
+      poly(s, [[0, 0], [.32, 0], [.4, .25], [.76, .25], [.84, 0], [1.16, 0], [.77, 1.2], [.39, 1.2], [0, 0]]);
+      poly(h, [[.48, .5], [.58, .84], [.68, .5], [.48, .5]]); s.holes.push(h);
+    }
+    const g = new T.ExtrudeGeometry(s, { depth: .42, bevelEnabled: true, bevelThickness: .05, bevelSize: .04, bevelSegments: 1, curveSegments: 12 });
+    g.computeBoundingBox(); const b = g.boundingBox;
+    const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) - b.min.x) / (b.max.x - b.min.x), (uv.getY(i) - b.min.y) / (b.max.y - b.min.y)); // ヒビの絵を文字の幅に合わせる
+    g.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2); g.scale(1.22, 1.22, 1.22);
+    return g;
+  }
+  const edge = new T.MeshStandardMaterial({ color: 0xffffff, roughness: .5, emissive: 0x333333 });
+  const runM = new T.MeshStandardMaterial({ color: 0xdddddd, roughness: .4 });
+  // ヒビの絵。1＝ぶつけた側（前から）、2＝ぶつけられた側（後ろから）、3＝両方で、いちばん大きい
+  function cracks(bg, ink, kind) {
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const x = c.getContext('2d'); x.fillStyle = bg; x.fillRect(0, 0, 256, 256); x.strokeStyle = ink; x.lineJoin = 'bevel';
+    let sd = 7 + kind * 13; const rd = () => (sd = sd * 16807 % 2147483647) / 2147483647;
+    const run = (px, py, a, len, w) => {
+      while (len > 0 && w > .8) {
+        const l = 12 + rd() * 16, b = a + (rd() - .5) * 1.3, qx = px + Math.cos(b) * l, qy = py + Math.sin(b) * l;
+        x.lineWidth = w; x.beginPath(); x.moveTo(px, py); x.lineTo(qx, qy); x.stroke();
+        if (rd() < .38) run(qx, qy, b + (rd() < .5 ? -1 : 1) * (.6 + rd() * .5), len * .45, w * .65);
+        px = qx; py = qy; len -= l; w *= .93;
+      }
+    };
+    if (kind === 1) for (const [y, a] of [[60, .5], [205, -.45]]) run(0, y, a, 130, 9);
+    if (kind === 2) for (const [y, a] of [[70, 2.7], [205, 3.5]]) run(256, y, a, 130, 9);
+    if (kind === 3) {
+      for (const [px, py, a] of [[0, 60, .5], [0, 205, -.45], [256, 70, 2.7], [256, 205, 3.5]]) run(px, py, a, 185, 13);
+      x.fillStyle = ink; for (const [a, b] of [[30, 66], [220, 90], [60, 200], [200, 214]]) { x.beginPath(); x.moveTo(a - 13, b - 6); x.lineTo(a + 11, b - 11); x.lineTo(a + 5, b + 13); x.fill(); }
+    }
+    const t = new T.CanvasTexture(c); t.encoding = T.sRGBEncoding; t.wrapS = t.wrapT = T.RepeatWrapping; return t;
+  }
+  // skin[文字][ヒビの段階] = [面, 横]。面の色は文字ごとに変えられる。ヒビは、明るい面なら黒、暗い面なら白で描く
+  const sideM = [edge, ...[1, 2, 3].map(k => new T.MeshStandardMaterial({ map: cracks('#ffffff', '#111111', k), roughness: .5 }))];
+  // 側面の色を買った文字だけ、専用の側面を作る（買っていなければ4文字で共用）
+  const paintSide = i => {
+    const own = Bank.has('e' + i), c = own ? Bank.col('e' + i) : ''; if ((done['e' + i] || '') === c) return; done['e' + i] = c;
+    for (let k = 0; k < 4; k++) {
+      let m = skin[i][k][1]; if (!own) { skin[i][k][1] = sideM[k]; continue; }
+      if (m === sideM[k]) m = skin[i][k][1] = new T.MeshStandardMaterial({ roughness: .5 });
+      if (k) { const old = m.map; m.map = cracks(c, ink(c), k); if (old) old.dispose(); else m.needsUpdate = true; }
+      else { m.color.set(c).convertSRGBToLinear(); m.emissive.copy(m.color).multiplyScalar(.2); }
+    }
+  };
+  const ink = c => { const n = parseInt(c.slice(1), 16); return .3 * (n >> 16) + .59 * (n >> 8 & 255) + .11 * (n & 255) > 140 ? '#111111' : '#ffffff'; };
+  const sledM = CH.map(() => new T.MeshStandardMaterial({ roughness: .4 })); // 文字の下の台。影の色を買うと、台も同じ色になる
+  const skin = CH.map(() => sideM.map((m, k) => [new T.MeshStandardMaterial({ roughness: k ? .5 : .35 }), m])), done = {};
+  function paint() {
+    CH.forEach((_, i) => {
+      const c = Bank.col('f' + i); if (done['f' + i] !== c) {
+        done['f' + i] = c;
+        skin[i][0][0].color.set(c).convertSRGBToLinear(); for (let k = 1; k < 4; k++) { const m = skin[i][k][0], old = m.map; m.map = cracks(c, ink(c), k); if (old) old.dispose(); else m.needsUpdate = true; }
+      }
+      const q = new T.Color(Bank.col('s' + i)).convertSRGBToLinear(); tint.uC.value[i].set(q.r, q.g, q.b, Bank.has('s' + i) ? 1 : 0);
+      if (Bank.has('s' + i)) { sledM[i].color.copy(q); sledM[i].emissive.copy(q).multiplyScalar(.35); } else { sledM[i].color.set(0x161616); sledM[i].emissive.set(0); }
+      paintSide(i);
+    });
+    if (done.shaded !== shaded()) { done.shaded = shaded(); trough.material.needsUpdate = true; }
+    trough.material.color.set(Bank.col('course')).convertSRGBToLinear();
+    const mid = Bank.col('logo') + Bank.col('disc') + Bank.col('ring') + Bank.has('ring'); if (done.mid !== mid) { done.mid = mid; board(); }
+    const rim = Bank.col('rimB') + Bank.col('rimW'); if (done.rim !== rim) { done.rim = rim; const x = st.getContext('2d'); x.fillStyle = Bank.col('rimW'); x.fillRect(0, 0, 64, 4); x.fillStyle = Bank.col('rimB'); x.fillRect(0, 0, 32, 4); rims.forEach(t => t.needsUpdate = true); }
+  }
+  const car = CH.map((c, i) => {
+    const g = new T.Group(), sled = new T.Group(), let3 = new T.Mesh(glyph(c), skin[i][0]);
+    const sh = new T.Shape(); sh.moveTo(-.62, -.32); sh.lineTo(.35, -.32); sh.quadraticCurveTo(.85, -.3, .85, 0); sh.quadraticCurveTo(.85, .3, .35, .32); sh.lineTo(-.62, .32); sh.closePath();
+    const b = new T.Mesh(new T.ExtrudeGeometry(sh, { depth: .12, bevelEnabled: true, bevelThickness: .03, bevelSize: .03, bevelSegments: 1 }), sledM[i]);
+    b.position.z = .12; sled.add(b);
+    for (const y of [-.26, .26]) { const q = new T.Mesh(new T.BoxGeometry(1.3, .06, .1), runM); q.position.set(.05, y, .06); sled.add(q); }
+    g.add(sled, let3); g.traverse(m => { if (m.isMesh) m.castShadow = true; });
+    sc.add(g);
+    return { g, sled, let3, yaw: 0, fresh: true };
+  });
+  const v1 = new T.Vector3(), fwd = new T.Vector3(), nor = new T.Vector3(), side = new T.Vector3(), camD = new T.Vector3(), fx = new T.Vector3(), fy = new T.Vector3(), fz = new T.Vector3(), M = new T.Matrix4(), UP = new T.Vector3(0, 1, 0), q2 = new T.Quaternion(), E = new T.Euler();
+  function place(k, o, nudge = 0) {
+    const th = o.th + nudge, a = car[k], s = Math.sin(o.ph), c = Math.cos(o.ph);
+    a.g.position.copy(pt(th, o.ph));
+    const m = skin[k][(o.give ? 1 : 0) + (o.take ? 2 : 0)]; if (a.let3.material !== m) a.let3.material = m;
+    fwd.set(Math.cos(th), 0, -Math.sin(th)).multiplyScalar(o.dir); nor.set(-s * Math.sin(th), c, -s * Math.cos(th)); side.crossVectors(nor, fwd);
+    q2.setFromRotationMatrix(M.makeBasis(fwd, side, nor)); if (a.fresh) a.sled.quaternion.copy(q2); else a.sled.quaternion.slerp(q2, .4); // 台は面にぴったり沿う
+    // 文字は読める向きを保ちながら、進む方向と壁の傾きに合わせて向きを変える
+    camD.copy(cam.position).normalize(); fz.set(camD.x, camD.y * .5, camD.z).normalize(); fx.crossVectors(UP, fz).normalize(); fy.crossVectors(fz, fx);
+    const yaw = .42 * fwd.dot(fx); a.yaw = a.fresh ? yaw : a.yaw + (yaw - a.yaw) * .3; a.fresh = false;
+    a.let3.quaternion.setFromRotationMatrix(M.makeBasis(fx, fy, fz)).multiply(q2.setFromEuler(E.set(0, a.yaw, -.75 * Math.asin(Math.max(-1, Math.min(1, nor.dot(fx)))), 'ZYX')));
+    a.let3.position.copy(nor).multiplyScalar(.27).addScaledVector(fz, .1); tint.uP.value[k].copy(a.g.position); tint.uP.value[k].y += .9;
+  }
+
+  /* 砕けた破片 */
+  const NB = 96, bits = new T.InstancedMesh(new T.BoxGeometry(.2, .2, .2), new T.MeshStandardMaterial({ color: 0xffffff, roughness: .5 }), NB);
+  bits.frustumCulled = false; bits.castShadow = true; sc.add(bits);
+  const B = Array.from({ length: NB }, (_, i) => { bits.setColorAt(i, new T.Color(i % 2 ? 0xffffff : 0x0a0a0a)); return { p: new T.Vector3(), v: new T.Vector3(), a: 0, life: 0 }; });
+  let bi = 0;
+  const rnd = k => (Math.random() - .5) * k, dummy = new T.Object3D();
+  function burst(o, v, n) {
+    const p = pt(o.th, o.ph);
+    for (let i = 0; i < n; i++) {
+      const b = B[bi++ % NB]; b.p.copy(p).add(v1.set(rnd(1), .3 + Math.random(), rnd(1)));
+      b.v.set(Math.cos(o.th) * v * .45 + rnd(6), 2 + Math.random() * 5, -Math.sin(o.th) * v * .45 + rnd(6)); b.a = Math.random() * 6; b.life = 1.3;
+    }
+  }
+  function moveBits(dt) {
+    B.forEach((b, i) => {
+      if (b.life > 0) { b.life -= dt; b.v.y -= 14 * dt; b.p.addScaledVector(b.v, dt); b.a += dt * 7; }
+      const k = Math.max(0, Math.min(1, b.life * 2));
+      dummy.position.copy(b.p); dummy.rotation.set(b.a, b.a * .7, 0); dummy.scale.setScalar(k); dummy.updateMatrix(); bits.setMatrixAt(i, dummy.matrix);
+    });
+    bits.instanceMatrix.needsUpdate = true;
+  }
+  function pop(text, o, up = 0) {
+    const e = document.createElement('div'), w = stage.clientWidth, h = stage.clientHeight;
+    v1.copy(pt(o.th, o.ph)); v1.y += 2.1; v1.project(cam);
+    e.className = 'pop'; e.textContent = text; e.setAttribute('aria-hidden', 'true'); stage.append(e);
+    const x = Math.max(4, Math.min(w - e.offsetWidth - 4, (v1.x + 1) / 2 * w - e.offsetWidth / 2)), y = Math.max(4, (1 - v1.y) / 2 * h - 30 - up);
+    e.animate([{ transform: `translate(${x}px,${y}px) scale(.6)`, opacity: 0 }, { transform: `translate(${x}px,${y}px) scale(1.1)`, opacity: 1, offset: .2 }, { transform: `translate(${x}px,${y - (calm ? 0 : 26)}px)`, opacity: 0 }], { duration: 900, easing: 'ease-out' }).onfinish = () => e.remove();
+  }
+
+  /* 文句の吹き出し：言った文字について動く */
+  const talk = CH.map(() => { const e = document.createElement('div'); e.className = 'say'; e.hidden = true; stage.append(e); return { e, o: null, t: 0, w: 0, h: 0 }; });
+  let turn = 0, later = null;
+  function gripe(o, to) { const k = o.c + '>' + to.c, j = turn++ % 2; speak(o, GRIPE[k][j], k + 'ab'[j], false); }
+  function ouch(o, by) { const k = by ? o.c + '>' + by.c : '' + o.c; speak(o, OUCH[k], 'x' + k, true); }
+  function speak(o, text, key, broken) {
+    const b = talk[o.c]; b.e.textContent = text; b.e.className = broken ? 'say broken' : 'say'; Snd.gripe(key, o.c); b.e.hidden = false; b.o = o; b.t = 2; b.w = b.e.offsetWidth; b.h = b.e.offsetHeight;
+    talk.forEach(x => x.e.style.zIndex = x === b ? 3 : 2);
+  }
+  function moveTalk(dt) {
+    if (later && (later.t -= dt) <= 0) { const o = later.o; later = null; ouch(o); }
+    const W = stage.clientWidth, H = stage.clientHeight;
+    const done = [];
+    [...talk].sort((a, b) => b.t - a.t).forEach(b => { // 新しい吹き出しを優先し、重なる古いほうを上か下へずらす
+      if (!b.o) return;
+      if ((b.t -= dt) <= 0) { b.o = null; b.e.hidden = true; return; }
+      v1.copy(pt(b.o.th, b.o.ph)); v1.y += 1.9; v1.project(cam);
+      const X = (v1.x + 1) / 2 * W, Y = (1 - v1.y) / 2 * H, x = Math.max(6, Math.min(W - b.w - 6, X - b.w / 2)); let y = Math.max(4, Math.min(H - b.h - 14, Y - b.h - 12));
+      const hitBox = () => done.find(d => x < d.x + d.w + 4 && d.x < x + b.w + 4 && y < d.y + d.h + 12 && d.y < y + b.h + 12);
+      let c = hitBox(); const up = c && c.y - b.h - 13 >= 4; for (let i = 0; c && i < 4; i++) { y = up ? c.y - b.h - 13 : c.y + c.h + 13; c = hitBox(); }
+      done.push({ x, y, w: b.w, h: b.h });
+      b.e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; b.e.style.setProperty('--x', Math.max(16, Math.min(b.w - 20, X - x)).toFixed(0) + 'px');
+    });
+  }
+  const hush = () => { later = null; Snd.shut(); talk.forEach(b => { b.o = null; b.e.hidden = true; }); };
+
+  /* カメラ：コース全体がちょうど入る距離に合わせる */
+  const probe = []; for (let i = 0; i < 24; i++) { const a = i / 24 * TAU; probe.push(pt(a, LOUT).multiplyScalar(1.02), pt(a, 0).setY(-1.2), pt(a, LOUT).setY(3.2)); }
+  let base = new T.Vector3(), even = [];
+  function fit() {
+    const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
+    ren.setSize(w, h, false); cam.aspect = w / h;
+    const el = (w / h < 1 ? 60 : w / h < 1.5 ? 54 : 47) * Math.PI / 180;
+    const pad = home ? .02 : Math.min(.24, 60 / h), top = 1 - .02, bot = -1 + pad * 2;
+    let lo = 10, hi = 150, off = 0;
+    for (let i = 0; i < 24; i++) {
+      const d = (lo + hi) / 2; cam.position.set(0, Math.sin(el) * d, Math.cos(el) * d); cam.clearViewOffset(); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+      let x = 0, y0 = 9, y1 = -9; probe.forEach(p => { v1.copy(p).project(cam); x = Math.max(x, Math.abs(v1.x)); y0 = Math.min(y0, v1.y); y1 = Math.max(y1, v1.y); });
+      if (x < .97 && y1 - y0 < top - bot) { hi = d; off = (y0 + y1) / 2 - (top + bot) / 2; } else lo = d;
+    }
+    cam.setViewOffset(w, h, 0, -off * h / 2, w, h); base.copy(cam.position);
+    // ホーム用：画面の上で同じ長さずつ進む角度の表（奥行きのせいで手前だけ速く見えないようにする）
+    even = [[0, 0]]; let px = 0, py = 0, sum = 0; cam.updateMatrixWorld();
+    for (let i = 0; i <= 360; i++) { v1.copy(pt(-i / 360 * TAU, .62)).project(cam); const x = v1.x * w, y = v1.y * h; if (i) even.push([sum += Math.hypot(x - px, y - py), -i / 360 * TAU]); px = x; py = y; }
+    even.forEach(e => e[0] /= sum);
+  }
+  function evenAt(u) { u = (u % 1 + 1) % 1; let a = 0, b = 360; while (b - a > 1) { const m = a + b >> 1; if (even[m][0] <= u) a = m; else b = m; } const p = even[a], q = even[b]; return p[1] + (q[1] - p[1]) * (u - p[0]) / (q[0] - p[0]); }
+
+  /* ----- 進行 ----- */
+  let acc = 0, last = 0, rate = 1, shake = 0, endT = -1, drag = 0, holdT = 0, lead = 0;
+  function handle(ev) {
+    for (const e of ev) {
+      if (e.t === 'lap') { Snd.say(e.o.c); pop(YOMI[e.o.c], e.o); }
+      else if (e.t === 'sale') { Bank.deposit(); Run.save(); Snd.cash(); pop(`+${e.add}万円`, e.o, 30); const q = $('sale'); q.classList.remove('up'); void q.offsetWidth; q.classList.add('up'); $('live').textContent = `売上${S.sales}万円`; }
+      else if (e.t === 'cycle') { Snd.chime(); board(); $('live').textContent = `PDCAサイクル${e.n}回`; }
+      else if (e.t === 'hit') {
+        const h = CH[e.h.c], k = CH[e.k.c], hg = e.h.st === 'gone', kg = e.k.st === 'gone';
+        Snd.crash(hg || kg);
+        // 砕けたら砕けた側が、どちらも無事ならぶつけた側が文句を言う。両方砕けたら順番に言う
+        if (kg) ouch(e.k, e.h); if (hg && !kg) ouch(e.h); if (hg && kg) later = { o: e.h, t: .9 }; if (!hg && !kg) gripe(e.h, e.k); burst(e.h, e.vh, hg ? 24 : 5); burst(e.k, e.vt, kg ? 24 : 5); shake = calm ? 0 : hg || kg ? .35 : .15;
+        hint(hg && kg ? `${h}が${k}にぶつかり、両方砕けた` : kg ? `${h}が${k}にぶつかり、${k}が砕けた` : `${h}が${k}に${e.headOn ? '正面からぶつかり、' + k + 'をはね返した' : 'ぶつかり、' + k + 'が加速'}${hg ? '。' + h + 'は砕けた' : ''}`, 2.2);
+        $('live').textContent = note;
+      }
+      else if (e.t === 'pass') { if (noteT <= .8 || /売上の増え方/.test(note)) hint(`${WORD[e.a.c]}が${WORD[e.b.c]}を${e.back ? '抜き返した' : '追い越した'}。売上の増え方は${rate10(Core.share(S))}`, 2.2); }
+      else if (e.t === 'over') endT = 1.1;
+    }
+  }
+  function throwIt(v, lat) {
+    if (S.over || S.next > 3) return;
+    const o = Core.launch(S, v, lat, -1); if (!o) return;
+    noteT = 0; drag = 0; lead = .3; $('live').textContent = `${CH[o.c]}を流した`; ui();
+  }
+  function reset() {
+    Bank.deposit(true); hold('');
+    Snd.stop(); hush(); S = Core.make(); Run.save(); Snd.fresh(); endT = -1; acc = 0; rate = 1; noteT = 0; shake = 0; drag = 0; B.forEach(b => b.life = 0);
+    $('ff').setAttribute('aria-pressed', 'false'); $('res').hidden = true; board(); ui();
+  }
+  // 音が出ないまま勝手に進まないように、止めて待つ。「続ける」に触れてもらえば、iPhoneでも音を出し直せる
+  let held = false, kept = 0;
+  function hold(text) { held = !!text; $('hold').hidden = !held; if (held) { $('hm').innerHTML = phrase(text); pid = null; drag = 0; ren.render(sc, cam); $('hb').focus({ preventScroll: true }); } }
+  $('hb').onclick = () => { Snd.wake(); hold(''); $('hb').blur(); };
+  function frame(t) {
+    requestAnimationFrame(frame);
+    if (held) { last = t; return; }
+    if (filming) { last = t; return; } // 動画の画面では、3Dを描くのを休む
+    const raw = t - last || 16, dt = Math.min(.05, raw / 1000); last = t;
+    // 1秒ほどコマ落ちが続いたら、描く細かさを1段下げて動きを優先する
+    if (raw < 250) { slow = raw > 40 ? slow + 1 : Math.max(0, slow - .5); if (slow > 30 && pr > 1.25) { pr = Math.max(1.25, pr - .5); slow = 0; ren.setPixelRatio(pr); fit(); } }
+    if (home) { // ホームでは4文字が右回りに滑り続ける
+      const u = t / 7000; // 7秒で1周。「動きを減らす」設定の端末でも、ここは回す（利用者の希望）
+      car.forEach((a, k) => { a.g.visible = true; place(k, { th: evenAt(u - k / 4), ph: .62, dir: -1 }); });
+      moveBits(dt); cam.position.copy(base); ren.render(sc, cam); return;
+    }
+    acc += dt * rate;
+    while (acc >= Core.H) { acc -= Core.H; handle(Core.step(S)); }
+    if (noteT > 0 && (noteT -= dt) <= 0) noteT = 0;
+    if (endT > 0 && (endT -= dt) <= 0) result();
+    lead = Math.max(0, lead - dt);
+    car.forEach((a, k) => {
+      const o = S.rs.find(o => o.c === k), wait = !o && k === S.next && !lead;
+      a.g.visible = wait || (!!o && o.st !== 'gone'); if (!a.g.visible) { a.fresh = true; tint.uP.value[k].y = 99; }
+      if (o) place(k, o); else if (wait) place(k, { th: 0, ph: Core.PH0, dir: -1 }, drag);
+      slot[k].s.style.transform = `scaleX(${o && o.st === 'run' ? Math.min(1, Core.speed(o) / Core.VMAX) : 0})`;
+    });
+    if (S.rs.length && !S.over && !home) {
+      Ahead.work();
+      if (t - kept > 1000) { kept = t; Run.save(); }
+      if (Snd.lost()) return hold('音が止まったので、一時停止しました。押すと、音を出し直して続きから始めます。');
+      const m = S.rs.filter(o => o.st === 'run'); Snd.play(m.length, Math.max(0, ...m.map(Core.speed)), rate > 1); }
+    moveBits(dt); moveTalk(dt); ui();
+    shake = Math.max(0, shake - dt); cam.position.copy(base); if (shake) cam.position.add(v1.set(rnd(shake), rnd(shake), 0));
+    ren.render(sc, cam);
+  }
+
+  /* ----- 操作：指を離す直前の速さを使う ----- */
+  let pid = null, tr = [];
+  const free = e => !e.target.closest('button,a,input,#res,#shop,#mv,#hold');
+  addEventListener('pointerdown', e => {
+    Snd.wake();
+    if (home || held || pid !== null || !free(e) || S.next > 3 || S.over || e.button > 0) return;
+    pid = e.pointerId; tr = [[e.timeStamp, e.clientX, e.clientY]];
+  });
+  addEventListener('pointermove', e => {
+    if (e.pointerId !== pid) return;
+    tr.push([e.timeStamp, e.clientX, e.clientY]); if (tr.length > 40) tr.shift();
+    drag = Math.max(-.16, Math.min(0, (e.clientX - tr[0][1]) / 900));
+  });
+  addEventListener('pointerup', e => {
+    Snd.wake();
+    if (e.pointerId !== pid) return;
+    pid = null; drag = 0; tr.push([e.timeStamp, e.clientX, e.clientY]);
+    const z = tr[tr.length - 1];
+    let k = tr.findIndex(p => z[0] - p[0] <= 110); // 直前0.11秒ぶん。コマ落ち時も最低3点は見る
+    if (z[0] - tr[tr.length - 2][0] < 110) k = Math.min(k, Math.max(0, tr.length - 4));
+    const a = tr[k];
+    const dx = z[1] - a[1], dy = z[2] - a[2], len = Math.hypot(dx, dy), sec = Math.max(.012, (z[0] - a[0]) / 1000);
+    if (len < 12) return hint('指を動かしたまま、横へはらうように離す');
+    if (dx > len * .2) return hint('逆回りはできません。左へスワイプすると流せる');
+    if (dx > -len * .2) return hint('左へスワイプすると流せる');
+    const u = len / sec / Math.min(560, Math.max(320, stage.clientWidth)); // 1秒に画面何枚ぶん動いたか
+    throwIt(u * 2.7, dy / len * u * .8);
+  });
+  addEventListener('pointercancel', e => { if (e.pointerId === pid) { pid = null; drag = 0; } });
+  addEventListener('contextmenu', e => { if (free(e)) e.preventDefault(); });
+  // キーボード：左の矢印キーを長く押すほど速い
+  addEventListener('keydown', e => {
+    if (home || held || e.code !== 'ArrowLeft') return;
+    e.preventDefault(); Snd.wake(); if (!e.repeat && !holdT) holdT = performance.now();
+  });
+  addEventListener('keyup', e => {
+    if (e.code !== 'ArrowLeft' || !holdT) return;
+    const v = 4 + (performance.now() - holdT) / 1000 * 13; holdT = 0; throwIt(v, 0);
+  });
+  addEventListener('blur', () => { holdT = 0; pid = null; drag = 0; });
+  $('snd').onclick = e => { const on = Snd.toggle(); e.currentTarget.textContent = on ? '音あり' : '音なし'; e.currentTarget.setAttribute('aria-pressed', on); };
+  $('ff').onclick = e => {
+    rate = rate === 1 ? 3 : 1; e.currentTarget.setAttribute('aria-pressed', rate > 1); };
+  $('sk').onclick = () => { if (!Ahead.ready()) return; Ahead.take(); hush(); endT = -1; acc = 0; board(); ui(); result(); };
+  $('again').onclick = () => { reset(); $('again').blur(); };
+  $('retry').onclick = () => { reset(); $('retry').blur(); };
+  function show(h) { home = h; document.body.classList.toggle('home', h); document.body.classList.remove('shop'); reset(); $('hint').hidden = h; fit(); }
+  $('go').onclick = () => { show(false); $('go').blur(); };
+  $('home').onclick = $('toHome').onclick = () => show(true);
+  $('vs').innerHTML = VS.map(([w, l]) => `<button id="v-${w}" aria-pressed="${w === Snd.who}">${l}</button>`).join('');
+  $('vs').onclick = e => { const b = e.target.closest('button'); if (!b) return; Snd.wake(); Snd.pick(b.id.slice(2)); [...$('vs').children].forEach(x => x.setAttribute('aria-pressed', x === b)); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { Bank.deposit(true); Run.save(); } Snd.pause(document.hidden); });
+
+  /* ----- ショップ ----- */
+  const SW = ['#080808', '#5a5a5a', '#a6a6a6', '#ffffff', '#7a4a2b', '#c58a4a', '#f3d9b1', '#5b1a2e', '#d7263d', '#ff6b5e', '#ff8a1f', '#ffc400', '#fff06a', '#b7e34b', '#3fae49', '#0b6e4f', '#12b5a6', '#4fd0f0', '#1f7ae0', '#1b2f8a', '#5a3fd1', '#a24be0', '#f05cc0', '#ffb3d1'];
+  const hsl = c => { const n = parseInt(c.slice(1), 16), r = (n >> 16) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255, a = Math.max(r, g, b), z = Math.min(r, g, b), d = a - z, l = (a + z) / 2; const h = !d ? 0 : a === r ? ((g - b) / d + 6) % 6 : a === g ? (b - r) / d + 2 : (r - g) / d + 4; return [h * 60, d ? d / (1 - Math.abs(2 * l - 1)) * 100 : 0, l * 100].map(Math.round); };
+  const hex = (h, s, l) => { s /= 100; l /= 100; const f = n => { const k = (n + h / 30) % 12; return Math.round(255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); }; return '#' + f(0) + f(8) + f(4); };
+  let openId = null, mix = [0, 0, 0];
+  function shop() {
+    const m = Bank.left(); $('mn').textContent = yen(m);
+    $('items').innerHTML = ITEMS.map(([id, name]) => {
+      const own = Bank.has(id), c = Bank.col(id), on = own && openId === id;
+      return `<li data-id="${id}"><div class="it"><i style="background:${c}"></i><span>${name}</span><button id="b-${id}" ${own ? `aria-expanded="${on}"` : m < PRICE ? 'disabled' : ''}>${own ? on ? '閉じる' : '色を変える' : m < PRICE ? `あと${yen(PRICE - m)}万円` : `${yen(PRICE)}万円で買う`}</button></div>` +
+        (on ? `<div class="pal"><div class="sw">${SW.map(x => `<button data-c="${x}" style="background:${x}" aria-label="色 ${x}"></button>`).join('')}</div>${[['色合い', 360], ['あざやかさ', 100], ['明るさ', 100]].map(([t, x], i) => `<label>${t}<input id="h-${i}" type="range" min="0" max="${x}" value="${mix[i]}"></label>`).join('')}<button class="rs">元の色に戻す</button></div>` : '') + '</li>';
+    }).join(''); tone();
+  }
+  function tone() { // 選んでいる色を、丸・見本・つまみに映す
+    if (!openId) return; const li = $('items').querySelector(`[data-id="${openId}"]`), c = Bank.col(openId), [h, s, l] = mix; if (!li || !li.querySelector('.pal')) return;
+    li.querySelector('i').style.background = c; li.querySelectorAll('.sw button').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === c));
+    [`linear-gradient(90deg,${[0, 60, 120, 180, 240, 300, 360].map(x => `hsl(${x} 90% 55%)`)})`, `linear-gradient(90deg,hsl(${h} 0% ${l}%),hsl(${h} 100% ${l}%))`, `linear-gradient(90deg,#000,hsl(${h} ${s}% 50%),#fff)`].forEach((t, i) => $('h-' + i).style.setProperty('--t', t));
+  }
+  function choose(c) { mix = hsl(c); Bank.set(openId, c); mix.forEach((v, i) => $('h-' + i).value = v); tone(); }
+  $('items').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return; const id = b.closest('li').dataset.id;
+    if (b.dataset.c) return choose(b.dataset.c);
+    if (b.className === 'rs') return choose(ITEMS.find(x => x[0] === id)[2]);
+    if (!Bank.has(id)) { if (!Bank.buy(id)) return; Snd.wake(); Snd.cash(); openId = id; } else openId = openId === id ? null : id;
+    if (openId) mix = hsl(Bank.col(openId)); shop();
+    const n = $('b-' + id); n.focus({ preventScroll: true }); if (openId) n.closest('li').scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
+  };
+  $('items').oninput = e => { const i = +e.target.id.slice(2); mix[i] = +e.target.value; Bank.set(openId, hex(...mix)); tone(); };
+  $('toShop').onclick = () => { openId = null; shop(); document.body.classList.add('shop'); $('items').scrollTop = 0; fit(); };
+  $('shopHome').onclick = () => { document.body.classList.remove('shop'); fit(); };
+  Bank.onpaint(() => { paint(); if (document.body.classList.contains('shop')) $('mn').textContent = yen(Bank.left()); });
+
+  /* ----- 動画をつくる ----- */
+  let filming = false, job = 0, film = null, shape = 'wide', fuchi = 'white', saver = null, busy = false;
+  const say = t => { $('mt').innerHTML = phrase(t); };
+  const colors = () => ({ word: CH.map((_, i) => Bank.col('f' + i)), shade: CH.map((_, i) => Bank.col('s' + i)), side: CH.map((_, i) => Bank.has('e' + i) ? Bank.col('e' + i) : ''), course: Bank.col('course'), rimB: Bank.col('rimB'), rimW: Bank.col('rimW'), edge: fuchi, text });
+  // 使い終わったら、動画・絵・音を全部手放して軽くする（貯金と買った色は消さない）
+  function purge() {
+    job++; const v = $('mvd'), c = $('mcv'); v.pause(); v.removeAttribute('src'); v.removeAttribute('poster'); v.load(); v.hidden = true;
+    if (film) URL.revokeObjectURL(film.url); film = null; c.width = c.height = 0; Snd.tidy(); ren.renderLists.dispose();
+  }
+  function stand(text) { // 作る前の画面
+    $('after').hidden = true; $('mk').hidden = $('shape').hidden = false; $('mk').disabled = false; $('mb').style.transform = ''; $('mcv').hidden = false;
+    if (!window.Movie || !Movie.kind()) { $('mk').disabled = true; return say(window.Movie ? 'この端末のブラウザーでは動画を作れません。' : '動画の部品を読み込めませんでした。ページを開き直してください。'); }
+    Movie.still($('mcv'), shape, colors()); say(text || '約11秒の動画を作ります。ショップの色がそのまま使われます。');
+  }
+  async function make() {
+    if (busy) return; const A = window.AudioContext || window.webkitAudioContext, ac = new A(), me = ++job; busy = true; // 音は、押した瞬間に用意しないと鳴らない
+    $('mk').disabled = true; $('shape').hidden = true; say('動画を作っています。画面はこのままにしてください。');
+    try {
+      ac.resume().catch(() => {});
+      const r = await Movie.record({ canvas: $('mcv'), shape, col: colors(), ac, OAC: Tune.OAC, parts: Snd.parts, sr: Tune.SR, voice: await Snd.cycle(), speak: Snd.on, tick: p => { $('mb').style.transform = `scaleX(${p})`; }, alive: () => job === me && !document.hidden });
+      if (job === me && !r) stand('画面を離れたので、作るのを止めました。もう一度押してください。');
+      else if (r && job === me) {
+        film = { blob: r.blob, ext: r.ext, url: URL.createObjectURL(r.blob) }; $('mvd').poster = $('mcv').toDataURL('image/jpeg', .8); $('mcv').hidden = true; $('mcv').width = $('mcv').height = 0;
+        $('mvd').src = film.url; $('mvd').hidden = false; $('mk').hidden = true; $('after').hidden = false; $('sv2').disabled = false; say(film.ext === 'mp4' ? 'できました。「共有する」を押して「ビデオを保存」を選ぶと、写真に入ります。' : 'できました。この端末で作れる形式は、写真に入らないことがあります。');
+      }
+    } catch (e) { console.error(e); if (job === me) stand('動画を作れませんでした。もう一度押してください。'); }
+    finally { busy = false; ac.close().catch(() => {}); if (filming && !film && job !== me) stand(); }
+  }
+  // 端末の共有画面を開く。ページから直接開けなければ、claude の保存を使う（iPhoneアプリでは、これが共有画面になる）
+  let direct = true;
+  async function send(f, name) {
+    if (direct && navigator.share && navigator.canShare) {
+      const file = new File([f.blob], name, { type: f.blob.type });
+      let can = false; try { can = navigator.canShare({ files: [file] }); } catch (e) {}
+      if (can) try { await navigator.share({ files: [file] }); return; } catch (e) { if (e && e.name === 'AbortError') throw { code: 'declined' }; direct = false; }
+    }
+    if (window.claude && window.claude.use) { if (!saver) throw { code: 'unavailable' }; await saver.save({ filename: name, data: f.blob }); }
+    else { const a = document.createElement('a'); a.href = f.url; a.download = name; a.click(); }
+  }
+  async function keep() {
+    if (!film) return; const f = film; $('sv2').disabled = true; let m;
+    try { await send(f, `pdca-cycle.${f.ext}`); m = '写真などに入ったら「ホーム」を押してください。作るために使ったデータを消します。'; }
+    catch (e) {
+      const c = e && e.code;
+      m = c === 'declined' ? '共有をやめました。動画はまだ残っています。' : c === 'rate_limited' ? '共有の画面がもう開いています。少し待ってから押してください。' : c === 'host_unavailable' ? 'このアプリからは共有できません。ブラウザーで開いて共有してください。' : '共有できませんでした。少し待ってから、もう一度押してください。';
+    }
+    if (film === f) { $('sv2').disabled = false; say(m); } // 共有の画面を閉じてしまってもやり直せるように、動画はホームへ戻るまで残す
+  }
+  // 単語えらび。選ぶ画面は端末のもの（<select>）をそのまま使う。選んだ単語は、次に開いたときも残す
+  const HOME = [['plan', '計画する'], ['do', '行う・実行する'], ['check', '確認する・点検する'], ['action', '実行する・対処する']], big = w => w[0].toUpperCase() + w.slice(1), text = ['Plan', 'Do', 'Check', 'Action'];
+  function choose4() {
+    const list = window.PDCA_WORDS || {}; let kept = []; try { kept = JSON.parse(localStorage.getItem('pdca-words')) || []; } catch (e) {}
+    $('wl').innerHTML = CH.map((c, i) => {
+      const opt = ([w, m]) => `<option value="${w}">${big(w)}　${m}</option>`;
+      return `<label><b>${c}</b><select id="w-${i}" aria-label="${c}の単語">${opt(HOME[i])}${(list[c] || []).map(([g, ws]) => `<optgroup label="${g}">${ws.filter(x => x[0] !== HOME[i][0]).map(opt).join('')}</optgroup>`).join('')}</select></label>`;
+    }).join('');
+    CH.forEach((_, i) => { const e = $('w-' + i); if (typeof kept[i] === 'string') e.value = kept[i]; if (e.selectedIndex < 0) e.selectedIndex = 0; text[i] = big(e.value); });
+  }
+  $('wl').onchange = () => { CH.forEach((_, i) => { text[i] = big($('w-' + i).value); }); try { localStorage.setItem('pdca-words', JSON.stringify(CH.map((_, i) => $('w-' + i).value))); } catch (e) {} stand(); };
+  const pick = on => $('mv').classList.toggle('pick', on);
+  $('nx').onclick = () => pick(false);
+  $('mvBack').onclick = () => { purge(); stand(); pick(true); };
+  $('toMovie').onclick = () => { filming = true; Snd.tidy(); choose4(); pick(true); $('mv').hidden = false; stand(); document.fonts?.load(`400 90px "Dela Gothic One"`, 'PlanDoCheckActionPDCA').then(() => { if (filming && !busy && !film) stand(); }, () => {}); };
+  $('mvHome').onclick = () => { purge(); filming = false; $('mv').hidden = true; };
+  $('shape').onclick = e => { const b = e.target.closest('button'); if (!b) return; shape = b.id.slice(2); [...$('shape').children].forEach(x => x.setAttribute('aria-pressed', x === b)); stand(); };
+  const setEdge = x => { fuchi = x; ['white', 'black'].forEach(k => $('e-' + k).setAttribute('aria-pressed', k === x)); }; // 選んだふちは、次に開いたときも残す
+  try { fuchi = localStorage.getItem('pdca-edge') === 'black' ? 'black' : 'white'; } catch (e) {} setEdge(fuchi);
+  $('edge').onclick = e => { const b = e.target.closest('button'); if (!b) return; setEdge(b.id.slice(2)); try { localStorage.setItem('pdca-edge', fuchi); } catch (e) {} stand(); };
+  $('mk').onclick = make; $('sv2').onclick = keep; $('rm').onclick = () => { purge(); stand(); };
+  if (window.claude && window.claude.use) window.claude.use('downloads').then(d => { saver = d; }, () => {});
+  Bank.cloud().catch(e => console.warn('save', e));
+
+  const ro = new ResizeObserver(fit); ro.observe(stage); fit();
+  paint();
+  for (let q = 0; q < 4; q++) { car.forEach((a, k) => { a.let3.material = skin[k][q]; a.g.visible = true; }); if (!q) B[0].life = 1; moveBits(0); ren.render(sc, cam); } B[0].life = 0;
+  board(); document.fonts?.load('400 64px "Dela Gothic One"', 'サイクル0123456789').then(board, () => {});
+  $('load').remove(); if (S.rs.length) { home = false; document.body.classList.remove('home'); fit(); board(); $('hint').hidden = false; if (!S.over) { S.rs.forEach(o => place(o.c, o)); car.forEach((a, k) => { const o = S.rs.find(o => o.c === k); a.g.visible = !!o && o.st !== 'gone'; }); hold('ページが読み直されました。押すと、続きから始めます。'); } } ui();
+  requestAnimationFrame(frame);
+}
+
+function boot(d) {
+  const r = d && d.S && d.S.ver === 5 && d.S.rs.length ? d.S : Run.load(); if (r) S = r;
+  if (!window.THREE) { $('load').textContent = '3D表示の部品を読み込めませんでした。通信を確かめて、ページを開き直してください。'; return; }
+  try { start3D(); if (S.over) result(); }
+  catch (e) { console.error(e); $('load') && ($('load').textContent = 'この端末のブラウザーでは3D表示（WebGL）を始められませんでした。'); }
+}
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => ({ S }));
+hot?.ready ? hot.ready(boot) : boot(hot?.data ?? {});
+}

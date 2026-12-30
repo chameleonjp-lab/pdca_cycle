@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>PDCAサイクルを回そう</title>
+<meta name="claude:search" content="PDCAサイクルを回そう。円いボブスレーコースにP・D・C・Aの立体文字を1文字ずつスワイプで流すブラウザゲーム。ぶつかるとヒビが入り、Actionが1周するたび売上が増え、最後に回数と売上、上司ふうの一言が出る。売上は貯金になり、ショップで文字・側面・影・コース・縁・真ん中の台の色を買って自由に変えられる。その色でPDCAのアニメーション動画を作り、共有して写真などに保存できる。白黒の3D画面。PDCA bobsled swipe game with shop and video maker.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="home">
+<header>
+  <button id="home">ホーム</button>
+  <strong>PDCAサイクルを回そう</strong>
+  <button id="snd" aria-pressed="true">音あり</button>
+  <button id="again">やり直す</button>
+</header>
+<section id="top"><p id="nt"><b>ご注意</b><span>回る動きが続きます。<wbr>目が回りそうなら休んでください。</span></p><h1><span>PDCAサイクルを</span><span>回そう</span></h1></section>
+<main id="stage">
+  <p id="load">コースを準備しています</p>
+  <p id="hint" hidden><i></i><span id="ht"></span></p>
+  <div id="hold" role="alertdialog" aria-labelledby="hm" hidden><p id="hm"></p><button id="hb">続ける</button></div>
+  <div id="tl"><button id="ff" aria-pressed="false" disabled>早送り</button><button id="sk" disabled>スキップ</button></div>
+</main>
+<footer><p id="sale"><span>売上</span><b id="sv">0</b><span>万円</span><i id="sr" hidden></i></p><ul id="slots"></ul></footer>
+<section id="menu">
+  <ol>
+    <li>左へスワイプして、P・D・C・Aを1文字ずつ流す</li>
+    <li>4文字とも1周すると、PDCAサイクル1回</li>
+    <li>Actionが1周するたび、売上アップ</li>
+    <li>順番が入れ替わるほど、売上は増えにくい</li>
+    <li>ぶつかるとヒビが入り、重なると砕ける</li>
+  </ol>
+  <button id="go">はじめる</button>
+  <div id="ex"><button id="toShop">ショップ</button><button id="toMovie">動画をつくる</button></div>
+  <p id="vl">周回を読み上げる声（押すと聞けます）</p>
+  <div id="vs" role="group" aria-labelledby="vl"></div>
+  <p class="cr">声：<a href="https://voicevox.hiroshiba.jp/">VOICEVOX</a>:玄野武宏、VOICEVOX Nemo<br>動画の英語の声：Kokoro-82M</p>
+</section>
+<section id="shop" aria-label="ショップ">
+  <div class="bar"><h2>ショップ</h2><p id="money">貯金<b id="mn">0</b>万円</p><button id="shopHome">ホーム</button></div>
+  <ul id="items"></ul>
+</section>
+<section id="mv" aria-label="動画をつくる" hidden>
+  <div class="bar"><h2>動画をつくる</h2><button id="mvBack">単語を選ぶ</button><button id="mvHome">ホーム</button></div>
+  <div id="box"><canvas id="mcv" role="img" aria-label="動画の画面"></canvas><video id="mvd" controls playsinline hidden></video></div>
+  <div id="pk">
+    <div id="wl"></div>
+    <p id="el">文字の縁の色</p>
+    <div class="row" id="edge" role="group" aria-label="文字のふち"><button id="e-white">白ぶち</button><button id="e-black">黒ぶち</button></div>
+    <button id="nx">次へ</button>
+  </div>
+  <div id="mc">
+    <p id="mt" role="status"></p>
+    <div id="mp"><s id="mb"></s></div>
+    <div class="row" id="shape"><button id="s-wide" aria-pressed="true">横長</button><button id="s-tall" aria-pressed="false">縦長</button></div>
+    <button id="mk">動画をつくる</button>
+    <div class="row" id="after" hidden><button id="sv2">共有する</button><button id="rm">消して作り直す</button></div>
+  </div>
+</section>
+<div id="live" class="sr" aria-live="polite"></div>
+<div id="res" role="dialog" aria-modal="true" aria-labelledby="rh" hidden>
+  <div id="sheet">
+    <div class="sum"><div><h2 id="rh">PDCAサイクル</h2>
+    <span class="c"><span id="rc">0</span><small>回</small></span></div>
+    <div><h2>売上</h2><span class="c m"><span id="rs">0</span><small>万円</small></span></div><p id="rd" hidden></p><p id="rb"></p></div>
+    <dl id="rl"></dl>
+    <p id="cm"></p>
+    <div class="bt"><button id="retry">もう一度流す</button><button id="toHome">ホームへ</button></div>
+  </div>
+</div>
+
+<script src="js/core.js"></script>
+<script src="data/voice.js"></script>
+<script src="js/tune.js"></script>
+<script src="js/gripe.js"></script>
+<script src="js/comment.js"></script>
+<script async src="data/lines.js"></script>
+<script async src="js/movie.js"></script>
+<script async src="data/words.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
