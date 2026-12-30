@@ -1,0 +1,143 @@
+// node tests/browser.cjs (Playwright + Chromium). No external services or production saves.
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+const path = require('node:path');
+const fs = require('node:fs');
+const root = path.resolve(__dirname, '..');
+const origin = 'http://localhost/pdca_cycle/';
+let browser;
+async function page({gl=false, reject='', bad=false, silent=false, delay=false}={}) {
+  const p = await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true,locale:'ja-JP'});
+  p.setDefaultTimeout(35000);
+  p.errors = [];
+  p.on('pageerror',e=>p.errors.push(e.message));
+  p.on('console',m=>{ if (m.type()==='error'&&!m.text().startsWith('Failed to load resource')) p.errors.push(m.text().slice(-250)); });
+  await p.addInitScript(({gl,bad,silent})=>{
+    window.progressLog=[];
+    new MutationObserver(()=>{
+      const pc=document.querySelector('#percent');
+      if(pc) progressLog.push(Number.parseInt(pc.textContent));
+    }).observe(document,{subtree:true,childList:true});
+    if(!gl) {
+      const get=HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext=function(key,...args){ return key.includes('webgl')?null:get.call(this,key,...args); };
+    }
+    if(silent) window.AudioContext=window.OfflineAudioContext=undefined;
+    if(bad) {
+      sessionStorage.setItem('pdca-run', JSON.stringify({t:Date.now(),S:{ver:5}}));
+      localStorage.setItem('pdca-lang','invalid');
+      localStorage.setItem('pdca-save',JSON.stringify({earn:1700,own:{}}));
+    }
+  },{gl,bad,silent});
+  let resume;
+  const gate=new Promise(resolve=>resume=resolve);
+  await p.route('**/*',async route=>{
+    const url=route.request().url();
+    if(url.startsWith('https://fonts.googleapis.com/')) return route.fulfill({body:'',contentType:'text/css'});
+    if(!url.startsWith(origin))return route.abort();
+    const key=url.slice(origin.length).split('?')[0]||'index.html';
+    if(reject===key){reject='';return route.abort();}
+    if(delay&&key==='data/lines.js')await gate;
+    const file=path.resolve(root,key);
+    if(!file.startsWith(root+path.sep)||!fs.existsSync(file))return route.abort();
+    return route.fulfill({path:file});
+  });
+  await p.goto(origin,{waitUntil:'domcontentloaded'});
+  if(delay){
+    await p.waitForFunction(()=>document.getElementById('bar').value>0);
+    assert(await p.locator('#go').isHidden());
+    assert(await p.evaluate(()=>bar.value<60 && document.getElementById('menu').inert));
+    resume();
+  }
+  return p;
+}
+async function ready(p,view) {
+  await p.locator('#boot').waitFor({state:'detached'});
+  assert.equal(await p.locator('#stage canvas').getAttribute('data-view'),view);
+  const values=await p.evaluate(()=>progressLog);
+  assert.equal(values.at(-1),100);
+  assert(values.includes(0)&&values.includes(60)&&values.includes(90));
+  assert(values.every((v,i)=>v>=0&&v<=100&&(!i||v>=values[i-1])));
+  assert.deepEqual(p.errors,[]);
+}
+async function checks() {
+  let p=await page({reject:'js/movie.js',silent:true});
+  await p.locator('#reload').waitFor();
+  assert(await p.locator('#go').isHidden());
+  assert(await p.evaluate(()=>bar.value<100));
+  await p.click('#reload');await ready(p,'2d');
+  await p.click('#toMovie'); await p.click('#nx'); await p.click('#nx2');
+  assert(await p.isDisabled('#mk'));assert.deepEqual(p.errors,[]);
+  await p.close(); console.log('missing file, retry, unavailable audio OK');
+  p=await page({gl:true,reject:'vendor/three.min.js',silent:true});
+  await ready(p,'2d'); await p.close();
+  p=await page({delay:true,bad:true});
+  await ready(p,'2d');
+  assert.equal(await p.locator('#ls option').count(),15);
+  await p.click('#toShop');assert.equal(await p.locator('#items li').count(),18);
+  await p.click('#b-f0');await p.click('#items [data-c="#d7263d"]');
+  await p.click('#b-f0');await p.click('#b-f0');
+  await p.click('#b-s0');
+  assert.equal(await p.textContent('#mn'),'0');
+  assert(await p.isDisabled('#b-f1'));await p.click('#shopHome');
+  await p.click('#go');
+  const state=()=>p.evaluate(()=>[...document.querySelectorAll('#slots li')].map(n=>n.className));
+  const empty=['next','','',''];
+  const emit=async(type,x,y=260,id=1)=>p.dispatchEvent('#stage','pointer'+type,{pointerId:id,isPrimary:id===1,clientX:x,clientY:y,pointerType:'touch'});
+  for(const [x,y] of [[302,260],[360,260],[300,440]]){
+    await emit('down',300);await emit('up',x,y);assert.deepEqual(await state(),empty);
+  }
+  await emit('down',300); await p.click('#again'); await emit('up',40);assert.deepEqual(await state(),empty);
+  await emit('down',300);await emit('cancel',80);await emit('up',40);assert.deepEqual(await state(),empty);
+  await emit('down',300);await p.evaluate(()=>window.dispatchEvent(new Event('blur')));await emit('up',40);
+  assert.deepEqual(await state(),empty);
+  await p.keyboard.down('ArrowLeft');await p.click('#home');await p.keyboard.up('ArrowLeft');
+  await p.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+  assert.equal(await p.evaluate(()=>sessionStorage.getItem('pdca-run')),null);
+  await p.click('#go');
+  const cdp=await p.context().newCDPSession(p);
+  const send=(type,x)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:x?[{x,y:260,id:1}]:[]});
+  async function swipe(){
+    await send('touchStart',344); await send('touchMove',195);await send('touchMove',29);await send('touchEnd');
+  }
+  await swipe();assert.equal((await state())[1],'next');
+  await p.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+  const saved=await p.evaluate(()=>sessionStorage.getItem('pdca-run'));
+  assert.equal(JSON.parse(saved).S.next,1);
+  await p.close();
+  p=await page();
+  await ready(p,'2d');
+  await p.addInitScript(saved=>sessionStorage.setItem('pdca-run',saved),saved);
+  await p.reload();await ready(p,'2d');await p.locator('#hb').waitFor();
+  await p.click('#hb');assert.equal((await state())[1],'next');
+  for(let i=0;i<3;i++) {
+    await p.waitForTimeout(400);
+    await p.evaluate(()=>{
+      for(const [kind,x] of [['down',360],['move',155],['up',15]]) stage.dispatchEvent(new PointerEvent('pointer'+kind,{bubbles:true,clientX:x,clientY:260,pointerId:1,isPrimary:true}));
+    });
+  }
+  await p.click('#ff');await p.click('#sk');await p.locator('#res').waitFor();
+  const totals=await p.evaluate(()=>[Number(rs.innerText.replaceAll(',','')),JSON.parse(localStorage.getItem('pdca-save'))?.earn||0,sessionStorage.getItem('pdca-run')]);
+  assert.equal(totals[0],totals[1]);assert.equal(totals[2],null);
+  await p.click('#retry');assert.deepEqual(await state(),empty);
+  assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('pdca-save'))?.earn||0),totals[0]);
+  assert.deepEqual(p.errors,[]);await p.close();
+  console.log('stalled file, corrupted run, purchases, swipes, interruptions, restore, fast forward, skip, deposits OK',totals);
+  p=await page({gl:true});
+  await ready(p,'3d');
+  await p.click('#go');
+  await p.keyboard.press('ArrowLeft');assert.equal((await state())[1],'next');
+  await p.evaluate(()=>{
+    const canvas=document.querySelector('#stage canvas');
+    const gl=canvas.getContext('webgl2')||canvas.getContext('webgl');
+    gl.getExtension('WEBGL_lose_context').loseContext();
+  });
+  await p.locator('#stage canvas[data-view="2d"]').waitFor();
+  assert.equal(await p.locator('#stage canvas').count(),1);
+  assert.equal((await state())[1],'next');await p.keyboard.press('ArrowLeft');assert.equal((await state())[2],'next');
+  assert.deepEqual(p.errors,[]);await p.close();console.log('3D and mid-run WebGL loss OK');
+}
+(async()=>{
+  browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  try {await checks();} finally {await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});

@@ -14,7 +14,7 @@ const Lang = (() => {
     const a = t.split(/[-_]/)[0]; return a === 'pt' ? 'pt-BR' : a === 'in' ? 'id' : (LIST.find(x => x[0] === a) || [])[0];
   };
   let now = null;
-  try { const k = localStorage.getItem('pdca-lang'); if (LANGS[k]) now = k; } catch (e) {}
+  try { const k = localStorage.getItem('pdca-lang'); if (LIST.some(([id]) => id === k)) now = k; } catch (e) {}
   if (!now) for (const t of navigator.languages || [navigator.language]) if (now = match(t)) break;
   if (!now) now = 'en';
   const spaced = () => !/^(ja|zh)/.test(now);
@@ -44,7 +44,7 @@ const Lang = (() => {
     // 売上の増え方。q は10段階
     rate: q => now === 'ja' ? (q === 10 ? '元どおり' : q + '割') : (q / 10).toLocaleString(now, { style: 'percent' }),
     unit: i => (UNIT[now] || ['', ''])[i],
-    set(k) { if (!LANGS[k]) return; now = k; try { localStorage.setItem('pdca-lang', k); } catch (e) {} apply(); }
+    set(k) { if (!LIST.some(([id]) => id === k)) return; now = k; try { localStorage.setItem('pdca-lang', k); } catch (e) {} apply(); }
   };
 })();
 const msg = Lang.t;

@@ -5,10 +5,26 @@
 <title>PDCAサイクルを回そう</title>
 <meta name="claude:search" content="PDCAサイクルを回そう。円いボブスレーコースにP・D・C・Aの立体文字を1文字ずつスワイプで流すブラウザゲーム。ぶつかるとヒビが入り、Actionが1周するたび売上が増え、最後に回数と売上、上司ふうの一言が出る。売上は貯金になり、ショップで文字・側面・影・コース・縁・真ん中の台の色を買って自由に変えられる。その色でPDCAのアニメーション動画を作り、共有して写真などに保存できる。白黒の3D画面。画面は15言語から選べる。PDCA bobsled swipe game with shop and video maker, in 15 languages.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
-<link rel="stylesheet" href="css/style.css">
+<link rel="canonical" href="https://chameleonjp.com/pdca_cycle/">
+<style>
+/* 読み込み画面は外部のフォント・CSSが届く前から表示する */
+html{background:#0b0b0b}
+body.booting{margin:0;overflow:hidden}
+.booting > :not(#boot):not(noscript){visibility:hidden;pointer-events:none}
+#boot{position:fixed;inset:0;display:grid;place-items:center;background:#0b0b0b;color:white;z-index:20;font:600 15px/1.5 system-ui,sans-serif;text-align:center;overflow:auto;touch-action:pan-y}
+#bootPanel{width:min(74vw,310px);padding:16px 0}
+#boot strong{font:900 clamp(28px,8vw,40px)/1 Arial,sans-serif;letter-spacing:.12em;padding-left:.12em}
+#percent{font:900 clamp(48px,10vh,84px)/1 Arial,sans-serif;letter-spacing:-.045em;margin:16px 0;font-variant-numeric:tabular-nums}
+#bar{display:block;width:100%;height:8px;border:0;appearance:none;-webkit-appearance:none;background:#404040;accent-color:white;border-radius:8px;overflow:hidden}
+#bar::-webkit-progress-bar{background:#404040}
+#bar::-webkit-progress-value{background:white}
+#bar::-moz-progress-bar{background:white}
+#phase{margin:16px 0 0;color:#ddd}
+#reload{background:white;color:#111;font:inherit;padding:12px 20px;border:0;border-radius:6px;margin-top:20px}
+noscript{color:white;position:fixed;top:0;z-index:30}
+</style>
 </head>
-<body class="home">
+<body class="home booting">
 <header>
   <button id="home" data-t="home">ホーム</button>
   <strong>PDCAサイクルを回そう</strong>
@@ -17,7 +33,6 @@
 </header>
 <section id="top"><div id="tb"><label id="lg"><span lang="en">Language</span><select id="ls" aria-label="Language"></select></label><p id="nt"><b data-t="care">ご注意</b> <span data-t="care2">回る動きが続きます。<wbr>目が回りそうなら<wbr>休んでください。</span></p></div><h1><span>PDCAサイクルを</span><span>回そう</span></h1></section>
 <main id="stage">
-  <p id="load" data-t="load">コースを準備しています</p>
   <p id="hint" hidden><i></i><span id="ht"></span></p>
   <div id="hold" role="alertdialog" aria-labelledby="hm" hidden><p id="hm"></p><button id="hb" data-t="hold">続ける</button></div>
   <div id="tl"><button id="ff" aria-pressed="false" disabled data-t="ff">早送り</button><button id="sk" disabled data-t="sk">スキップ</button></div>
@@ -76,17 +91,113 @@
   </div>
 </div>
 
-<script src="data/lang.js"></script>
-<script src="js/core.js"></script>
-<script src="data/voice.js"></script>
-<script src="js/tune.js"></script>
-<script src="js/gripe.js"></script>
-<script src="js/comment.js"></script>
-<script src="js/i18n.js"></script>
-<script async src="data/lines.js"></script>
-<script async src="js/movie.js"></script>
-<script async src="data/words.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="js/main.js"></script>
+<section id="boot" role="status" aria-labelledby="phase">
+  <div id="bootPanel">
+    <strong lang="en">PDCA</strong>
+    <div id="percent" aria-hidden="true">0%</div>
+    <progress id="bar" aria-labelledby="phase" max="100" value="0"></progress>
+    <p id="phase">読み込み中</p>
+    <button hidden id="reload" type="button">もう一度読み込む</button>
+  </div>
+</section>
+<noscript>JavaScriptを有効にしてください。Please enable JavaScript.</noscript>
+<script>
+(() => {
+  const get = id => document.getElementById(id);
+  const screen = get('boot'), phase = get('phase'), retry = get('reload');
+  const labels = {
+    ja: ['読み込み中','読み込みに失敗しました','もう一度読み込む'],
+    en: ['Loading','Could not load the game','Try again'],
+    es: ['Cargando','No se pudo cargar el juego','Reintentar'],
+    pt: ['Carregando','Não foi possível carregar o jogo','Tentar novamente'],
+    zh: ['加载中','游戏加载失败','重新加载'],
+    tw: ['載入中','遊戲載入失敗','重新載入'],
+    fr: ['Chargement','Impossible de charger le jeu','Réessayer'],
+    de: ['Wird geladen','Spiel konnte nicht geladen werden','Erneut versuchen'],
+    it: ['Caricamento','Impossibile caricare il gioco','Riprova'],
+    ko: ['불러오는 중','게임을 불러오지 못했습니다','다시 시도'],
+    ru: ['Загрузка','Не удалось загрузить игру','Повторить'],
+    id: ['Memuat','Gagal memuat permainan','Coba lagi'],
+    tr: ['Yükleniyor','Oyun yüklenemedi','Tekrar dene'],
+    vi: ['Đang tải','Không thể tải trò chơi','Thử lại'],
+    th: ['กำลังโหลด','โหลดเกมไม่สำเร็จ','ลองอีกครั้ง']
+  };
+  let locale = navigator.language;
+  try { locale = localStorage.getItem('pdca-lang') || locale; } catch {}
+  const lang = /^zh.*(tw|hk|mo|hant)/i.test(locale) ? 'tw' : locale.slice(0, 2).toLowerCase();
+  const copy = labels[lang] || labels.en;
+  phase.textContent = copy[0];
+  retry.textContent = copy[2];
+  retry.onclick = () => location.reload();
+  const panels = [...document.querySelectorAll('body > :not(script):not(#boot)')];
+  panels.forEach(el => el.inert = true);
+  let stopped = false, timer;
+  function fail(error) {
+    if (stopped) return;
+    stopped = true;
+    clearTimeout(timer);
+    console.warn('PDCA', error);
+    phase.textContent = copy[1];
+    retry.hidden = false;
+    retry.focus({ preventScroll: true });
+  }
+  function progress(n) {
+    if (stopped) return;
+    const value = Math.floor(n);
+    get('bar').value = value;
+    get('percent').textContent = value + '%';
+    clearTimeout(timer);
+    timer = setTimeout(() => fail('Loading timeout'), 45000);
+  }
+  // ファイルは並行で取得。依存するスクリプトは一覧の順に実行する。
+  const files = ['css/style.css', 'data/lang.js', 'js/core.js', 'data/voice.js',
+    'js/tune.js', 'js/gripe.js', 'js/comment.js', 'js/i18n.js', 'js/movie.js',
+    'data/words.js', 'data/lines.js', 'vendor/three.min.js', 'js/flat.js', 'js/main.js'];
+  let count = 0;
+  function load(path) {
+    return new Promise((ok, reject) => {
+      const css = path.endsWith('.css'), el = document.createElement(css ? 'link' : 'script');
+      const url = path + '?v=3';
+      if (css) { el.rel = 'stylesheet'; el.href = url; }
+      else { el.async = false; el.src = url; }
+      el.onload = () => { progress(60 * ++count / files.length); ok(); };
+      // 3Dのライブラリが使えない場合だけ、同じ計算で軽量表示へ。
+      el.onerror = () => path === 'vendor/three.min.js' ? el.onload() : reject(new Error(path));
+      document.head.append(el);
+    });
+  }
+  const paint = () => new Promise(resolve => requestAnimationFrame(resolve));
+  async function start() {
+    progress(0);
+    const duringLoad = e => {
+      if (e.filename && files.some(f => e.filename.split('?')[0] === new URL(f, document.baseURI).href)) fail(e.message);
+    };
+    addEventListener('error', duringLoad);
+    try { await Promise.all(files.map(load)); }
+    finally { removeEventListener('error', duringLoad); }
+    if (stopped) return;
+    if (!window.LINES || !window.Movie?.record || !window.PDCA_WORDS || typeof comment !== 'function' ||
+        typeof GRIPE === 'undefined' || typeof createFlatView !== 'function') throw new Error('Incomplete game data');
+    phase.textContent = msg('load');
+    // 60〜90%は音声のデコードと曲の準備、最後の10%はコースと初回描画。
+    await window.startPDCA(ratio => progress(60 + 30 * ratio), () => !stopped);
+    if (stopped) return;
+    await paint();
+    if (stopped) return;
+    progress(100);
+    clearTimeout(timer);
+    await paint();
+    await new Promise(done => setTimeout(done, 180));
+    if (stopped) return;
+    stopped = true;
+    clearTimeout(timer);
+    panels.forEach(el => el.inert = false);
+    document.body.classList.remove('booting');
+    screen.remove();
+    if (!get('hold').hidden) get('hb').focus({preventScroll:true});
+  }
+  start().catch(fail);
+})();
+</script>
 </body>
 </html>
