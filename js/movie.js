@@ -29,6 +29,8 @@ window.Movie = (() => {
   function setOutput(canvas, shape, {width,height}) {
     canvas.width = shape === 'tall' ? height : width;
     canvas.height = shape === 'tall' ? width : height;
+    // 見本と録画は同じキャンバスを使う。最初から連続した読み取りに合わせ、1080pでの録画の遅れを抑える。
+    return canvas.getContext('2d', { alpha: false, willReadFrequently: true });
   }
 
   // 画面の形ごとの置き場所。上から右回りに Plan→Do→Check→Action
@@ -304,8 +306,8 @@ window.Movie = (() => {
     const k = scene({ ...o, wave }, output.density), len = k.len, cv = o.canvas, bits = [];
     let src, dest, pic, rec, timer, animation, cancel;
     try {
-      setOutput(cv, o.shape, output);
-      const x = cv.getContext('2d', { alpha: false }); k.draw(x, 0);
+      const x = setOutput(cv, o.shape, output);
+      k.draw(x, 0);
       dest = o.ac.createMediaStreamDestination();
       src = o.ac.createBufferSource(); src.buffer = sound; src.connect(dest); if (o.speak) src.connect(o.ac.destination);
       pic = cv.captureStream(30);
@@ -358,15 +360,15 @@ window.Movie = (() => {
   }
   // 動く見本。画面に見せるだけなので、480p より細かくしない
   function live(cv, o, quality) {
-    const s = scene(o, 1, true), q = Number(quality) || 240; setOutput(cv, o.shape, outputs[Math.min(q, 480)] || outputs[480]);
-    const x = cv.getContext('2d', { alpha: false }); return { len: s.len, colors: s.colors, draw: t => s.draw(x, t), clear: s.clear };
+    const s = scene(o, 1, true), q = Number(quality) || 240;
+    const x = setOutput(cv, o.shape, outputs[Math.min(q, 480)] || outputs[480]);
+    return { len: s.len, colors: s.colors, draw: t => s.draw(x, t), clear: s.clear };
   }
   // 作る前に見せる、できあがりの1枚
   function still(cv, shape, col, quality) {
     const output = outputs[quality] || outputs[720], k = prepare(shape, col, true, output.density);
     try {
-      setOutput(cv, shape, output);
-      draw(cv.getContext('2d', { alpha: false }), k, VOICE);
+      draw(setOutput(cv, shape, output), k, VOICE);
     } finally { clear(k); }
   }
   // 音声や録画機能がない端末でも、動画と同じ演出を一定の時間刻みで生成する。

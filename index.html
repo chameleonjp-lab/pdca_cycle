@@ -53,7 +53,7 @@ noscript{color:white;position:fixed;top:0;z-index:30}
     <li data-t="r5">ぶつかるとヒビが入り、重なると砕ける</li>
   </ol>
   <button id="go" data-t="go">はじめる</button>
-  <div id="ex"><button id="toShop" data-t="shop">ショップ</button><button id="toMovie" data-t="movie">動画をつくる</button><button id="settingsOpen" data-t="settings">設定</button></div>
+  <div id="ex"><button id="toShop" data-t="shop">ショップ</button><button id="toMovie" data-t="movie">動画・GIF</button><button id="settingsOpen" data-t="settings">設定</button></div>
   <p id="vl" data-t="vl">周回を読み上げる声（押すと聞けます）</p>
   <div id="vs" role="group" aria-labelledby="vl"></div>
   <p class="cr"><span data-t="cr1">声：</span><a href="https://voicevox.hiroshiba.jp/">VOICEVOX</a>:玄野武宏、VOICEVOX Nemo<br><span data-t="cr2">動画の英語の声：</span>Kokoro-82M</p>
@@ -62,10 +62,13 @@ noscript{color:white;position:fixed;top:0;z-index:30}
   <div class="bar"><h2 data-t="shop">ショップ</h2><p id="money"><span data-t="money">貯金</span><b id="mn">0</b><span id="mu">万円</span></p><button id="shopHome" data-t="home">ホーム</button></div>
   <ul id="items"></ul>
 </section>
-<section id="mv" aria-label="動画をつくる" data-a="movie" hidden>
-  <div class="bar"><h2 data-t="movie">動画をつくる</h2><button id="mvBack">単語を選ぶ</button><button id="mvHome" data-t="home">ホーム</button></div>
-  <div id="box"><canvas id="mcv" role="img" aria-label="動画の画面" data-a="movie"></canvas><img id="gifPreview" alt="Gif" hidden><video id="mvd" controls playsinline hidden></video><button id="dp" aria-label="動きを止める" aria-pressed="false"><i></i></button></div>
+<section id="mv" aria-label="動画・GIF" data-a="movie" hidden>
+  <div class="bar"><h2 data-t="movie">動画・GIF</h2><button id="mvBack">単語を選ぶ</button><button id="mvHome" data-t="home">ホーム</button></div>
+  <div id="box"><canvas id="mcv" role="img" aria-label="動画の画面" data-a="movie"></canvas><img id="gifPreview" alt="GIF" hidden><video id="mvd" controls playsinline hidden></video><button id="dp" aria-label="動きを止める" aria-pressed="false"><i></i></button></div>
   <div id="dz"><button id="dl" aria-label="前の構成" data-a="dprev">‹</button><select id="ds" aria-label="動画の構成" data-a="design"></select><button id="dr" aria-label="次の構成" data-a="dnext">›</button></div>
+  <div class="quality" id="exportRow"><span id="exportQualityLabel" data-t="videoQuality">保存する動画の画質</span>
+    <button type="button" class="formatButton" id="exportQuality" aria-haspopup="dialog" aria-controls="formats" aria-labelledby="exportQualityLabel exportQuality">720p</button>
+  </div>
   <div id="pk">
     <div id="wl"></div>
     <button id="nx" data-t="next">次へ</button>
@@ -80,12 +83,18 @@ noscript{color:white;position:fixed;top:0;z-index:30}
   </div>
   <div id="mc">
     <p id="mt" role="status"></p>
-    <div id="mp"><s id="mb"></s></div>
+    <div id="mp" hidden><s id="mb"></s></div>
     <div class="row" id="shape"><button id="s-wide" aria-pressed="true" data-t="wide">横長</button><button id="s-tall" aria-pressed="false" data-t="tall">縦長</button></div>
-    <div class="quality" id="exportRow"><span id="exportQualityLabel" data-t="videoQuality">保存する動画の画質</span>
-      <button type="button" class="formatButton" id="exportQuality" aria-haspopup="dialog" aria-controls="formats" aria-labelledby="exportQualityLabel exportQuality">720p</button>
+    <div class="row" id="makeActions">
+      <button type="button" id="mk" aria-labelledby="videoMake" aria-describedby="videoHint">
+        <span id="videoMake" data-t="videoMake">動画を作成</span>
+        <small id="videoHint">約11秒・音あり</small>
+      </button>
+      <button type="button" id="mkGif" aria-labelledby="gifMake" aria-describedby="gifHint">
+        <span id="gifMake" data-t="gifMake">GIFを作成</span>
+        <small id="gifHint" data-t="gifHint">音なし・ループ</small>
+      </button>
     </div>
-    <button id="mk" data-t="movie">動画をつくる</button>
     <div class="row" id="after" hidden><button id="sv2" data-t="share">共有する</button><button id="rm" data-t="redo">消して作り直す</button></div>
   </div>
 </section>
@@ -213,7 +222,7 @@ noscript{color:white;position:fixed;top:0;z-index:30}
   function load(path) {
     return new Promise((ok, reject) => {
       const css = path.endsWith('.css'), el = document.createElement(css ? 'link' : 'script');
-      const url = path + '?v=8';
+      const url = path + '?v=9';
       if (css) { el.rel = 'stylesheet'; el.href = url; }
       else { el.async = false; el.src = url; }
       el.onload = () => { progress(60 * ++count / files.length); ok(); };
