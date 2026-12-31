@@ -928,19 +928,20 @@ function startGame() {
 
   /* ----- 動画をつくる ----- */
   let step = 1; // 動画の画面の段。1：単語、2：色、3：作る
-  let filming = false, job = 0, film = null, shape = 'wide', saver = null, busy = false;
+  let filming = false, job = 0, film = null, shape = 'wide', turned = false, saver = null, busy = false;
   const say = t => { $('mt').innerHTML = phrase(t); };
-  const colors = () => ({ word: inks.f, shade: CH.map((_, i) => Bank.col('s' + i)), side: inks.e, course: Bank.col('course'), rimB: Bank.col('rimB'), rimW: Bank.col('rimW'), edge: inks.r, text });
-  // 動画の文字・側面・ふちの色。ショップとは別に持ち、買わなくても変えられる。側面の '' は「影と同じ色」
-  const T0 = { f: '#080808', e: '', r: '#ffffff' }, inks = {}; let tw = -1, tk = 'f', tmix = [0, 0, 0], soon = 0;
+  const colors = () => ({ own: { word: inks.f, edge: inks.r }, word: inks.f.map(c => c || BASE.f), shade: CH.map((_, i) => Bank.col('s' + i)), side: inks.e, course: Bank.col('course'), rimB: Bank.col('rimB'), rimW: Bank.col('rimW'), edge: inks.r.map(c => c || BASE.r), text });
+  // 動画の文字・側面・ふちの色。ショップとは別に持ち、買わなくても変えられる。
+  // '' は選んでいない印。基本の動画では BASE の色（側面は影と同じ色）、20案では案ごとの色になる
+  const BASE = { f: '#080808', r: '#ffffff' }, T0 = { f: '', e: '', r: '' }, inks = {}; let tw = -1, tk = 'f', tmix = [0, 0, 0], soon = 0;
   try {
-    const d = JSON.parse(localStorage.getItem('pdca-movie')) || {}, r0 = localStorage.getItem('pdca-edge') === 'black' ? '#080808' : T0.r;
-    for (const k in T0) inks[k] = CH.map((_, i) => { const c = d[k] && d[k][i]; return typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) || c === '' && k === 'e' ? c : k === 'r' ? r0 : T0[k]; });
+    const d = JSON.parse(localStorage.getItem('pdca-movie')) || {}, r0 = localStorage.getItem('pdca-edge') === 'black' ? '#080808' : '';
+    for (const k in T0) inks[k] = CH.map((_, i) => { let c = d[k] && d[k][i]; if (d.v !== 2 && c && c === BASE[k]) c = ''; /* 前の版は、選んでいない色も書きこんでいた */ return typeof c === 'string' && /^(#[0-9a-f]{6})?$/i.test(c) ? c : k === 'r' ? r0 : T0[k]; });
   } catch (e) { for (const k in T0) inks[k] = CH.map(() => T0[k]); }
-  const tcol = k => { const i = Math.max(0, tw); return inks[k][i] || Bank.col('s' + i); };
+  const tcol = k => { const i = Math.max(0, tw); return inks[k][i] || (design ? k === 'f' ? demo?.colors[i] || BASE.f : Ideas.kit.INK : BASE[k] || Bank.col('s' + i)); };
   function dye(c) { // 選んだ文字（全部なら4つとも）の色を変えて、見本を描き直す
-    CH.forEach((_, i) => { if (tw < 0 || tw === i) inks[tk][i] = c; }); try { localStorage.setItem('pdca-movie', JSON.stringify(inks)); } catch (e) {}
-    tshow(); if (!soon) soon = requestAnimationFrame(() => { soon = 0; if (filming && !busy && !film && window.Movie) Movie.still($('mcv'), shape, colors(), outputQuality()); });
+    CH.forEach((_, i) => { if (tw < 0 || tw === i) inks[tk][i] = c; }); try { localStorage.setItem('pdca-movie', JSON.stringify({ v: 2, ...inks })); } catch (e) {}
+    tshow(); if (!soon) soon = requestAnimationFrame(() => { soon = 0; if (filming && !busy && !film) { look(); tshow(); } });
   }
   function tshow() {
     [...$('tw').children].forEach(b => b.setAttribute('aria-pressed', +b.dataset.w === tw));
@@ -950,22 +951,51 @@ function startGame() {
   function tset() { tmix = hsl(tcol(tk)); tmix.forEach((v, i) => $('t-' + i).value = v); tshow(); }
   $('tw').onclick = e => { const b = e.target.closest('button'); if (b) { tw = +b.dataset.w; tset(); } };
   $('tk').onclick = e => { const b = e.target.closest('button'); if (b) { tk = b.dataset.k; tset(); } };
-  $('tc').onclick = e => { const b = e.target.closest('button'); if (b) { dye(b.dataset.c || T0[tk]); tset(); } };
+  $('tc').onclick = e => { const b = e.target.closest('button'); if (b) { dye(b.dataset.c || T0[tk]); if (!b.dataset.c && demo) look(); tset(); } };
   $('tc').oninput = e => { tmix[+e.target.id.slice(2)] = +e.target.value; dye(hex(...tmix)); };
+  /* 構成。0 は基本の動画、1〜20 は js/ideas.js と js/ideas2.js。選んだものは、次に開いたときも残す */
+  let design = 0, demo = null, demoRaf = 0, demoFrom = 0, demoAt = 0, still = false, demoGap = 33;
+  try { const n = +localStorage.getItem('pdca-design'); if (Number.isInteger(n) && n >= 0 && n <= Ideas.LIST.length) design = n; } catch (e) {}
+  const running = () => demo && !still && filming && !busy && !film && !document.hidden;
+  const kick = () => { if (running() && !demoRaf) demoRaf = requestAnimationFrame(roll); };
+  function rest() { cancelAnimationFrame(demoRaf); demoRaf = 0; if (demo) demo.clear(); demo = null; } // 見本を片づける
+  function roll(ts) { // 見本を動かす。描くのに時間がかかる端末では、間隔を広げる
+    demoRaf = 0; if (!running()) return; demoRaf = requestAnimationFrame(roll); if (ts - demoAt < demoGap - 4) return;
+    demoAt = ts; const t = performance.now(); demo.draw((t - demoFrom) / 1000 % demo.len); demoGap = Math.max(33, Math.min(200, demoGap * .8 + (performance.now() - t) * 2 * .2));
+  }
+  function look() { // 作る前の見本。基本の動画は完成の1枚、20案は動く絵
+    if (!design) { rest(); return Movie.still($('mcv'), shape, colors(), outputQuality()); }
+    const old = demo; demo = Movie.live($('mcv'), { design, shape, col: colors() }, outputQuality()); if (old) old.clear();
+    demo.draw(((still ? demoAt : performance.now()) - demoFrom) / 1000 % demo.len); kick();
+  }
+  function plans() { // 選ぶ欄
+    $('ds').innerHTML = [msg('d0'), ...Ideas.LIST.map((_, i) => `${i + 1}. ${msg('d' + (i + 1))}`)].map((s, i) => `<option value="${i}">${s}</option>`).join(''); $('ds').value = design; pausing();
+  }
+  function pausing() { $('dp').hidden = !design || busy || !!film; $('dp').setAttribute('aria-pressed', still); $('dp').setAttribute('aria-label', msg(still ? 'dplay' : 'dstop')); }
+  function freeze(on) { const t = performance.now(); if (on === still) return; if (on) demoAt = t; else demoFrom += t - demoAt; still = on; pausing(); kick(); }
+  function pickPlan(n) {
+    if (film || $('dz').hidden) return; const all = Ideas.LIST.length + 1; design = (n + all) % all; try { localStorage.setItem('pdca-design', design); } catch (e) {}
+    $('ds').value = design; begin(); if (!turned) facing(design ? 'tall' : 'wide'); stand();
+  }
+  // 見本を頭から流す。止めてあるときは止めたまま、文字が読める場面を見せる
+  function begin() { const t = performance.now(); if (still) demoAt = t; demoFrom = still ? t - 600 : t; }
+  function facing(v) { shape = v; for (const b of $('shape').children) b.setAttribute('aria-pressed', b.id === 's-' + v); }
+  $('ds').onchange = e => pickPlan(+e.target.value); $('dl').onclick = () => pickPlan(design - 1); $('dr').onclick = () => pickPlan(design + 1); $('dp').onclick = () => freeze(!still);
+  document.addEventListener('visibilitychange', () => { kick(); });
   // 使い終わったら、動画・絵・音を全部手放して軽くする（貯金と買った色は消さない）
   function purge() {
     job++; const v = $('mvd'), c = $('mcv'); v.pause(); v.removeAttribute('src'); v.removeAttribute('poster'); v.load(); v.hidden = true;
     $('gifPreview').hidden = true; $('gifPreview').removeAttribute('src');
-    if (film) URL.revokeObjectURL(film.url); film = null; c.width = c.height = 0; Snd.tidy(); view.release?.();
+    if (film) URL.revokeObjectURL(film.url); film = null; rest(); c.width = c.height = 0; Snd.tidy(); view.release?.();
   }
   function stand(text) { // 作る前の画面
-    $('after').hidden = true; $('mk').hidden = $('exportRow').hidden = $('shape').hidden = false; $('mk').disabled = false; $('mb').style.transform = ''; $('mcv').hidden = false;
-    Movie.still($('mcv'), shape, colors(), outputQuality());
+    $('after').hidden = true; $('mk').hidden = $('exportRow').hidden = $('shape').hidden = $('dz').hidden = false; $('mk').disabled = false; $('mb').style.transform = ''; $('mcv').hidden = false;
+    look(); pausing();
     const gif = quality.video === 'gif';
     $('mk').textContent = msg(gif ? 'gifMake' : 'movie');
     if (!gif && (!Snd.supported || !Movie.kind(outputQuality()))) { $('mk').disabled = true; return say(msg('m1')); }
     $('mk').disabled = busy;
-    say(text || msg(gif ? 'gifHint' : 'm3'));
+    say(text || (gif ? msg('gifHint') : msg('m3', design ? Ideas.LEN : 11)));
   }
   function deadline(task, ms) {
     let timeout;
@@ -980,11 +1010,11 @@ function startGame() {
     const onHide = () => { if (document.hidden) cancelled = true; };
     document.addEventListener('visibilitychange', onHide);
     const params = {
-      canvas:$('mcv'), quality:output, shape, col:colors(),
+      canvas:$('mcv'), quality:output, design, shape, col:colors(),
       tick:p => { if (job === me) $('mb').style.transform = 'scaleX(' + p + ')'; },
       alive:() => job === me && !document.hidden && !cancelled
     };
-    $('mk').disabled = true; $('exportRow').hidden = $('shape').hidden = true;
+    rest(); pausing(); $('mk').disabled = true; $('exportRow').hidden = $('shape').hidden = $('dz').hidden = true;
     say(msg(gif ? 'gifBusy' : 'm4'));
     try {
       let result;
@@ -1015,7 +1045,7 @@ function startGame() {
       busy = false; ac?.close().catch(() => {});
       if (filming && !film) {
         if (job !== me) stand();
-        else $('mk').disabled = !gif && (!Snd.supported || !Movie.kind(outputQuality()));
+        else { $('mk').disabled = !gif && (!Snd.supported || !Movie.kind(outputQuality())); pausing(); kick(); }
       }
     }
   }
@@ -1063,9 +1093,9 @@ function startGame() {
   const go = n => { step = n; $('mv').dataset.step = n; $('mvBack').textContent = msg(n === 2 ? 'pickw' : 'pickc'); if (n === 2) { tset(); $('tp').scrollTop = 0; } };
   $('nx').onclick = () => go(2); $('nx2').onclick = () => go(3);
   $('mvBack').onclick = () => { if (step === 3) { purge(); stand(); } go(step - 1); };
-  $('toMovie').onclick = () => { filming = true; Snd.tidy(); choose4(); learn(); go(1); $('mv').hidden = false; stand(); document.fonts?.load(`400 90px "Dela Gothic One"`, 'PlanDoCheckActionPDCA').then(() => { if (filming && !busy && !film) stand(); }, () => {}); };
+  $('toMovie').onclick = () => { filming = true; begin(); if (!turned) facing(design ? 'tall' : 'wide'); Snd.tidy(); plans(); choose4(); learn(); go(1); $('mv').hidden = false; stand(); document.fonts?.load(`400 90px "Dela Gothic One"`, 'PlanDoCheckActionPDCA').then(() => { if (filming && !busy && !film) stand(); }, () => {}); };
   $('mvHome').onclick = () => { purge(); filming = false; $('mv').hidden = true; Snd.room('home'); };
-  $('shape').onclick = e => { const b = e.target.closest('button'); if (!b) return; shape = b.id.slice(2); [...$('shape').children].forEach(x => x.setAttribute('aria-pressed', x === b)); stand(); };
+  $('shape').onclick = e => { const b = e.target.closest('button'); if (!b) return; turned = true; facing(b.id.slice(2)); stand(); };
   $('mk').onclick = make; $('sv2').onclick = keep; $('rm').onclick = () => { purge(); stand(); };
   if (window.claude && window.claude.use) window.claude.use('downloads').then(d => { saver = d; }, () => {});
   Bank.cloud().catch(e => console.warn('save', e));

@@ -87,7 +87,8 @@ window.PdcaGif = (() => {
     return stream.slice(0,pos);
   }
 
-  async function encode({width,height,col,render,seconds,alive,tick}) {
+  // shots＝色表を決めるために見る時刻（全体を1とした割合）
+  async function encode({width,height,col,render,seconds,alive,tick,shots=[0,.6,.8]}) {
     const ctx = document.createElement('canvas').getContext('2d',{alpha:false,willReadFrequently:true});
     ctx.canvas.width=width; ctx.canvas.height=height;
     ctx.imageSmoothingQuality='high';
@@ -96,7 +97,7 @@ window.PdcaGif = (() => {
       return ctx.getImageData(0,0,width,height).data;
     }
     try {
-      const {table,index}=palette(col,[sample(0),sample(seconds*.6),sample(seconds*.8)]);
+      const {table,index}=palette(col,shots.map(p => sample(seconds*p)));
       const header=bytes(71,73,70,56,57,97,width,width>>8,height,height>>8,247,0,0);
       const loop=bytes(33,255,11,...new TextEncoder().encode('NETSCAPE2.0'),3,1,0,0,0);
       // 1/100秒単位。Xのモバイル投稿用に余裕を残し、超える時だけ間隔を広げる。
