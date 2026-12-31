@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>PDCAサイクルを回そう</title>
-<meta name="claude:search" content="PDCAサイクルを回そう。円いボブスレーコースにP・D・C・Aの立体文字を1文字ずつスワイプで流すブラウザゲーム。ぶつかるとヒビが入り、Actionが1周するたび売上が増え、最後に回数と売上、上司ふうの一言が出る。売上は貯金になり、ショップで文字・側面・影・コース・縁・真ん中の台の色を買って自由に変えられる。その色と21の構成でPDCAのアニメーション動画を作り、共有して写真などに保存できる。白黒の3D画面。画面は15言語から選べる。PDCA bobsled swipe game with shop and video maker, in 15 languages.">
+<meta name="claude:search" content="PDCAサイクルを回そう。円いボブスレーコースにP・D・C・Aの立体文字を1文字ずつスワイプで流すブラウザゲーム。ぶつかるとヒビが入り、Doが1周するたび売上が増え、最後に回数と売上、上司ふうの一言が出る。売上は貯金になり、ショップで文字・側面・影・コース・縁・真ん中の台の色を買って自由に変えられる。20の構成を見くらべる画面もある。その色と21の構成でPDCAのアニメーション動画を作り、共有して写真などに保存できる。白黒の3D画面。画面は15言語から選べる。PDCA bobsled swipe game with shop and video maker, in 15 languages.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="canonical" href="https://chameleonjp.com/pdca_cycle/">
 <style>
@@ -31,7 +31,7 @@ noscript{color:white;position:fixed;top:0;z-index:30}
   <button id="snd" data-sound aria-pressed="true">音あり</button>
   <button id="again" data-t="again">やり直す</button>
 </header>
-<section id="top"><div id="tb"><label id="lg"><span lang="en">Language</span><select id="ls" aria-label="Language"></select></label><p id="nt"><b data-t="care">ご注意</b> <span data-t="care2">回る動きが続きます。<wbr>目が回りそうなら<wbr>休んでください。</span></p></div><h1><span>PDCAサイクルを</span><span>回そう</span></h1></section>
+<section id="top"><div id="tb"><label id="lg"><span lang="en">Language</span><select id="ls" aria-label="Language"></select></label></div><p id="nt"><b data-t="care">ご注意</b> <span data-t="care2">回る動きが続きます。<wbr>目が回りそうなら<wbr>休んでください。</span></p><h1><span>PDCAサイクルを</span><span>回そう</span></h1></section>
 <svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
   <symbol id="speaker" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/></symbol>
 </defs></svg>
@@ -39,24 +39,35 @@ noscript{color:white;position:fixed;top:0;z-index:30}
   <button type="button" id="homeSound" data-sound class="speaker waiting" aria-label="音あり">
     <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#speaker"/><path class="listen" d="M16 7l6 5-6 5z" fill="currentColor"/><path class="waves" d="M15 8q4 4 0 8m3-11q7 7 0 14"/><path class="cross" d="M16 9l6 6m0-6-6 6"/></svg>
   </button>
-  <p id="hint" hidden><i></i><span id="ht"></span></p>
+  <p id="hint" hidden><span id="ht"></span></p>
+  <div id="goal" hidden><svg viewBox="0 0 300 150" aria-hidden="true"><path d="M6 75 96 8v36h198v62H96v36z"/><text id="gl" x="182" y="96"></text></svg><p id="gt2"></p></div>
+  <button id="hp" type="button" data-a="h_btn" aria-label="画面の説明">？</button>
   <div id="hold" role="alertdialog" aria-labelledby="hm" hidden><p id="hm"></p><button id="hb" data-t="hold">続ける</button></div>
+  <button id="sz" type="button" aria-pressed="false"><i aria-hidden="true"></i><span id="szt">小さく</span></button>
   <div id="tl"><button id="ff" aria-pressed="false" disabled data-t="ff">早送り</button><button id="sk" disabled data-t="sk">スキップ</button></div>
 </main>
-<footer><p id="sale"><span data-t="sale">売上</span><b id="sv">0</b><span id="su">万円</span><i id="sr" hidden></i></p><ul id="slots"></ul></footer>
+<footer>
+  <p id="sale"><span data-t="u_c">手元のお金</span><b id="sv">0</b><span id="su">万円</span><i id="sr" hidden></i></p>
+  <dl id="nb"><div><dt data-t="cyc2">サイクル</dt><dd id="n1">0</dd></div><div><dt data-t="n_next">次の売上</dt><dd id="n2">0</dd></div><div><dt data-t="n_ord">いまの順番</dt><dd id="n3">−</dd></div></dl>
+  <ul id="slots"></ul>
+  <div id="at1"></div><div id="pw" role="group"></div><div id="at2"></div></footer>
+<section id="auto" data-a="m_au" aria-label="PDCAで事業拡大">
+  <ul id="al" data-a="a_biz" aria-label="事業"></ul>
+  <div id="ah"><p><b id="an"></b><span data-t="c_as">会社の資産</span></p><p><span id="ag"></span><strong><i id="ac">0</i><small id="au1">万円</small></strong></p><u><s id="ab"></s></u></div>
+  <dl id="as"><div><dt data-t="cyc2">サイクル</dt><dd id="a1">0回</dd></div><div><dt data-t="a_lap">1周の売上</dt><dd id="a2">0</dd></div><div><dt data-t="a_ev">5秒ごとに自動で</dt><dd id="a3">−</dd></div></dl>
+  <div id="ae"><p id="aw"></p><u><s id="ax"></s></u></div>
+  <div id="aj"><p><b id="ah1"></b><span id="ay" hidden></span></p><p id="ai"></p><u><s id="az"></s></u><div id="ak"><p id="am" role="status"></p><div id="ao" role="group" aria-labelledby="ah1"></div></div></div>
+  <div id="ap"></div>
+  <button id="av"><b></b><small></small></button>
+</section>
 <section id="menu">
-  <ol>
-    <li data-t="r1">左へスワイプして、P・D・C・Aを1文字ずつ流す</li>
-    <li data-t="r2">4文字とも1周すると、PDCAサイクル1回</li>
-    <li data-t="r3">Actionが1周するたび、売上アップ</li>
-    <li data-t="r4">順番が入れ替わるほど、売上は増えにくい</li>
-    <li data-t="r5">ぶつかるとヒビが入り、重なると砕ける</li>
-  </ol>
-  <button id="go" data-t="go">はじめる</button>
-  <div id="ex"><button id="toShop" data-t="shop">ショップ</button><button id="toMovie" data-t="movie">動画・GIF</button><button id="settingsOpen" data-t="settings">設定</button></div>
-  <p id="vl" data-t="vl">周回を読み上げる声（押すと聞けます）</p>
-  <div id="vs" role="group" aria-labelledby="vl"></div>
-  <p class="cr"><span data-t="cr1">声：</span><a href="https://voicevox.hiroshiba.jp/">VOICEVOX</a>:玄野武宏、VOICEVOX Nemo<br><span data-t="cr2">動画の英語の声：</span>Kokoro-82M</p>
+  <div id="gos"><button id="go" data-t="m_pl">PDCAを回す</button><button id="toAuto" data-t="m_au">PDCAで事業拡大</button></div>
+  <nav id="ex">
+    <button id="toHow"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.1.9-1.1 1.8M12 16.6v.1"/></svg><span data-t="h_how">遊び方</span></button>
+    <button id="toShop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l1 12H4zM8.5 10V7a3.5 3.5 0 0 1 7 0v3"/></svg><span data-t="shop">ショップ</span></button>
+    <button id="toMovie"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M10 9l5 3-5 3z"/></svg><span data-t="movie">動画・GIF</span></button>
+    <button id="settingsOpen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></svg><span data-t="settings">設定</span></button>
+  </nav>
 </section>
 <section id="shop" aria-label="ショップ" data-a="shop">
   <div class="bar"><h2 data-t="shop">ショップ</h2><p id="money"><span data-t="money">貯金</span><b id="mn">0</b><span id="mu">万円</span></p><button id="shopHome" data-t="home">ホーム</button></div>
@@ -98,12 +109,20 @@ noscript{color:white;position:fixed;top:0;z-index:30}
     <div class="row" id="after" hidden><button id="sv2" data-t="share">共有する</button><button id="rm" data-t="redo">消して作り直す</button></div>
   </div>
 </section>
+<section id="sy" role="dialog" aria-modal="true" aria-describedby="sp" hidden><div id="sa"><canvas id="sc" aria-hidden="true"></canvas></div><button id="storySound" data-sound></button><div id="sd"><b id="sn"></b><button id="ss" data-t="sk" hidden></button><p id="sp" aria-live="polite"></p><div id="sb"></div></div></section>
+<div id="gu" role="dialog" aria-modal="true" aria-describedby="gt" data-a="h_btn" hidden><i id="gf" aria-hidden="true"></i><div id="gb"><b id="gn"></b><span data-t="h_btn"></span><button id="gs" data-t="sk"></button></div><div id="gc"><p id="gt" aria-live="polite"></p><button id="gx"></button><button id="gy"></button></div></div>
+<section id="end" data-a="z_ttl" aria-label="上場の式典" hidden>
+  <canvas id="ec" aria-hidden="true"></canvas>
+  <p id="ew" role="status" data-t="z_prep" hidden>式典の準備中</p>
+  <div id="er" hidden><div><h2 data-t="z_h">上場報告書</h2><div id="ef"></div><p class="sm" id="zv"></p><div class="eb"><button id="ev" data-t="z_ag">もう一度見る</button><button id="eg" data-t="z_bk">事業に戻る</button><button id="eh" data-t="home">ホーム</button></div></div></div>
+  <p id="en"></p><div class="et"><button id="endSound" data-sound>音あり</button><button id="ek" data-t="sk">スキップ</button></div><p id="es" class="sr" role="status"></p>
+</section>
 <div id="live" class="sr" aria-live="polite"></div>
 <div id="res" role="dialog" aria-modal="true" aria-labelledby="rh" hidden>
   <div id="sheet">
     <div class="sum"><div><h2 id="rh" data-t="cyc">PDCAサイクル</h2>
     <span class="c"><span id="rc">0</span><small id="ru">回</small></span></div>
-    <div><h2 data-t="sale">売上</h2><span class="c m"><span id="rs">0</span><small id="rm2">万円</small></span></div><p id="rd" hidden></p><p id="rb"></p></div>
+    <div><h2 data-t="sale">売上</h2><span class="c m"><span id="rs">0</span><small id="rm2">万円</small></span></div><p id="rd" hidden></p><p id="rx" hidden></p><p id="rb"></p></div>
     <dl id="rl"></dl>
     <p id="cm"></p>
     <div class="bt"><button id="retry" data-t="retry">もう一度流す</button><button id="toHome" data-t="tohome">ホームへ</button>
@@ -114,8 +133,24 @@ noscript{color:white;position:fixed;top:0;z-index:30}
   </div>
 </div>
 
+<dialog id="how" aria-labelledby="howTitle">
+  <h2 id="howTitle" data-t="h_how">遊び方</h2>
+  <ol>
+    <li><span data-t="r1">左へスワイプして、P・D・C・Aを1文字ずつ流す</span></li>
+    <li><span data-t="r2">4文字とも1周すると、PDCAサイクル1回</span></li>
+    <li><span data-t="r3">Doが1周するたび、売上アップ</span></li>
+    <li><span data-t="r4">順番が入れ替わるほど、売上は増えにくい</span></li>
+    <li><span data-t="r6">稼いだお金で、加速・回復・レベルアップ</span></li>
+    <li><span data-t="r5">ぶつかるとヒビが入り、重なると砕ける</span></li>
+  </ol>
+  <form method="dialog"><button data-t="close">閉じる</button></form>
+</dialog>
 <dialog id="qualitySettings" aria-labelledby="settingsTitle">
   <h2 id="settingsTitle" data-t="settings">設定</h2>
+  <div class="part">
+  <p id="vl" data-t="vl">周回を読み上げる声（押すと聞けます）</p>
+  <div id="vs" role="group" aria-labelledby="vl"></div>
+  </div>
   <label class="quality"><span data-t="gameQuality">ゲーム画面の画質</span>
     <select id="gameQuality">
       <option value="auto" data-t="qAuto">自動</option>
@@ -127,6 +162,7 @@ noscript{color:white;position:fixed;top:0;z-index:30}
   <div class="quality"><span id="videoQualityLabel" data-t="videoQuality">保存する動画の画質</span>
     <button type="button" class="formatButton" id="videoQuality" aria-haspopup="dialog" aria-controls="formats" aria-labelledby="videoQualityLabel videoQuality">720p</button>
   </div>
+  <p class="cr"><span data-t="cr1">声：</span><a href="https://voicevox.hiroshiba.jp/">VOICEVOX</a>:玄野武宏、VOICEVOX Nemo<br><span data-t="cr2">動画の英語の声：</span>Kokoro-82M<br><span data-t="z_vo"></span></p>
   <form method="dialog"><button id="settingsDone" data-t="close">閉じる</button></form>
 </dialog>
 
@@ -215,14 +251,14 @@ noscript{color:white;position:fixed;top:0;z-index:30}
     timer = setTimeout(() => fail('Loading timeout'), 45000);
   }
   // ファイルは並行で取得。依存するスクリプトは一覧の順に実行する。
-  const files = ['css/style.css', 'data/lang.js', 'js/core.js', 'data/voice.js',
+  const files = ['css/style.css', 'data/lang.js', 'data/modes.js', 'js/core.js', 'js/actor.js', 'data/voice.js',
     'js/tune.js', 'js/gripe.js', 'js/comment.js', 'js/i18n.js', 'js/gif.js', 'js/movie.js', 'js/ideas.js', 'js/ideas2.js',
-    'data/words.js', 'data/lines.js', 'vendor/three.min.js', 'js/flat.js', 'js/main.js'];
+    'data/words.js', 'data/lines.js', 'vendor/three.min.js', 'js/flat.js', 'js/story.js', 'js/guide.js', 'js/auto.js', 'js/main.js'];
   let count = 0;
   function load(path) {
     return new Promise((ok, reject) => {
       const css = path.endsWith('.css'), el = document.createElement(css ? 'link' : 'script');
-      const url = path + '?v=9';
+      const url = path + '?v=10';
       if (css) { el.rel = 'stylesheet'; el.href = url; }
       else { el.async = false; el.src = url; }
       el.onload = () => { progress(60 * ++count / files.length); ok(); };

@@ -7,13 +7,19 @@ const Core = (() => {
   const LIN = -1.15, LOUT = 1.6;           // 内側と外側の壁の端
   const PH0 = -1.0, HIT = 0.95;             // 出発位置、ぶつかる距離
   const SLOW = 3.5, BRAKE = 1.6;            // この速さより遅くなったら、早めに止める
-  const SALE = 100;                        // 売上の単位（万円）。Actionが1周するたび、これ×サイクル数（最低1）が増える
+  const SALE = 100;                        // 売上の単位（万円）。Doが1周するたび、これ×いま回しているサイクルの番号（そろい終えた数＋1）が増える
   const LIFE = 2;                          // ぶつけた・ぶつけられた、それぞれこの回数で砕ける
+  const MULT = 4;                          // 売上の掛け算は、このサイクル数で頭打ちにする
+  // ボタンの料金（万円）。文字は選ばず、砕けていない文字すべてに効く。支払いは、その回の売上から。並んだ数が使える回数
+  const PAY = { boost: [100, 300, 500], heal: [200, 500], level: [300, 600] };
+  const PUSH = 2;                           // 加速の強さ
+  // レベル0・1・2の効果。P＝摩擦が減る、D＝売上が増える、C＝1周するたびヒビを1つ直す（合計の回数）、A＝1周するたび全員が加速
+  const SLIP = [1, .96, .92], GAIN = [1, 1.25, 1.5], FIX = [0, 1, 2], KICK = [0, .1, .2];
   const VMAX = 22, H = 1 / 240, TAU = Math.PI * 2;
 
   // 売上の増え方（何割か）。順番が入れ替わっている組が1つ増えるごとに2割ずつ減り、いちばん少なくて1割。抜き返せば戻る
-  const share = S => Math.max(1, 10 - 2 * Object.keys(S.flip).length);
-  const make = () => ({ ver: 5, next: 0, rs: [], over: false, touch: {}, sales: 0, lost: 0, flip: {} });
+  const share = S => { const n = Object.keys(S.flip).length; return Math.max(1, 10 - 2 * n); };
+  const make = () => ({ ver: 7, next: 0, rs: [], over: false, touch: {}, sales: 0, lost: 0, flip: {}, spent: 0, boost: 0, heal: 0, fix: 0, lv: [0, 0, 0, 0] });
 
   // dir：上から見て 1 が左回り（手前で右へ）、-1 が右回り（手前で左へ）
   function launch(S, v, lat = 0, dir = -1) {
@@ -36,11 +42,40 @@ const Core = (() => {
     return Math.min(...n);
   };
 
-  function slide(o) {
+  /* ----- 滑っている間に使うボタン ----- */
+  const net = S => S.sales - S.spent; // 使ったあとの、手元の売上
+  const base = (S, n) => Math.round(SALE * Math.min(MULT, n + 1) * GAIN[S.lv[1]]); // 入れ替わりがないときの、次のDo1周の売上
+  const next = S => Math.round(base(S, cycles(S)) * share(S) / 10);
+  const live = S => S.rs.filter(o => o.st !== 'gone'), cracks = o => o.give + o.take;
+  const risk = S => live(S).some(o => o.give >= LIFE - 1 || o.take >= LIFE - 1); // あと1回ぶつかると砕けるかもしれない文字がある
+  const used = (S, kind) => kind === 'level' ? S.lv[0] : S[kind]; // 使った回数。レベルは4文字とも同じ
+  // 次の料金。使い切っていれば 0
+  const price = (S, kind) => PAY[kind][used(S, kind)] || 0;
+  const left = (S, kind) => PAY[kind].length - used(S, kind);
+  // 使えない理由。使えるときは空
+  function deny(S, kind) {
+    if (S.over || S.next < 4) return 'wait';
+    if (!price(S, kind)) return 'max';
+    if (kind === 'heal' && !live(S).some(cracks)) return 'fine';
+    return net(S) < price(S, kind) ? 'money' : '';
+  }
+  // いま進んでいる向きへ押す。止まっている文字も、また滑り出す
+  function push(o, dv) { const q = R + r * Math.sin(o.ph); o.w = o.dir * Math.min(VMAX + 2, Math.abs(o.w * q) + dv) / q; o.st = 'run'; }
+  function use(S, kind) {
+    if (deny(S, kind)) return null;
+    const cost = price(S, kind);
+    S.spent += cost;
+    if (kind === 'level') S.lv = S.lv.map(n => n + 1); else S[kind]++;
+    if (kind === 'boost') live(S).forEach(o => push(o, PUSH));
+    if (kind === 'heal') live(S).forEach(o => o.give = o.take = 0);
+    return { t: 'use', kind, cost };
+  }
+
+  function slide(o, mu) {
     const s = Math.sin(o.ph), c = Math.cos(o.ph), q = R + r * s;
     const v = Math.hypot(q * o.w, r * o.wp);
     const N = Math.max(0, G * c + r * o.wp * o.wp + q * o.w * o.w * s);
-    const drag = v > 1e-6 ? Math.min((MU * N + K * v * v) / v, 1 / H) : 0;
+    const drag = v > 1e-6 ? Math.min((mu * N + K * v * v) / v, 1 / H) : 0;
     const aw = -2 * r * c * o.wp * o.w / q - drag * o.w;
     const ap = (q * o.w * o.w * c - G * s) / r - (drag + DAMP) * o.wp;
     o.w += aw * H;
@@ -72,21 +107,26 @@ const Core = (() => {
 
   // 1/240秒進め、起きたことを返す。周回→衝突→終了の順に判定する
   function step(S) {
-    const ev = [];
+    const ev = [], mu = MU * SLIP[S.lv[0]];
     if (S.over) return ev;
     for (const o of S.rs) if (o.st === 'run') {
-      slide(o);
+      slide(o, mu);
       if (Math.abs(o.th - o.home) >= TAU) { // 出発線から丸1周。はね返されて逆向きになっても同じ線で数える
         const before = cycles(S);
         o.home += TAU * Math.sign(o.th - o.home);
         o.laps++;
         ev.push({ t: 'lap', o });
         if (cycles(S) > before) ev.push({ t: 'cycle', n: cycles(S) });
-        if (o.c === 3) { const full = SALE * Math.max(1, cycles(S)), add = full * share(S) / 10; S.sales += add; S.lost += full - add; ev.push({ t: 'sale', o, add }); }
+        if (o.c === 1) { const full = base(S, before), add = Math.round(full * share(S) / 10); S.sales += add; S.lost += Math.max(0, full - add); ev.push({ t: 'sale', o, add }); }
+        if (o.c === 2 && S.fix < FIX[S.lv[2]]) { // いちばん傷んだ文字。同じなら遅れているほう
+          const w = live(S).sort((a, b) => cracks(b) - cracks(a) || far(a) - far(b))[0];
+          if (cracks(w)) { w.take ? w.take-- : w.give--; S.fix++; ev.push({ t: 'fix', o: w }); }
+        }
+        if (o.c === 3 && S.lv[3]) { S.rs.forEach(q => q.st === 'run' && push(q, KICK[S.lv[3]])); ev.push({ t: 'kick', o }); }
       }
       if (o.st === 'stop') ev.push({ t: 'stop', o });
     }
-    const L = S.rs.filter(o => o.st !== 'gone');
+    const L = live(S);
     for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
       const a = L[i], b = L[j], key = a.c + '' + b.c;
       if (a.st === 'gone' || b.st === 'gone') continue;
@@ -105,5 +145,5 @@ const Core = (() => {
     if (S.next > 3 && !S.rs.some(o => o.st === 'run')) { S.over = true; ev.push({ t: 'over' }); }
     return ev;
   }
-  return { R, r, LIN, LOUT, PH0, VMAX, LIFE, SALE, H, TAU, make, launch, speed, pos, cycles, share, step };
+  return { R, r, LIN, LOUT, PH0, VMAX, LIFE, SALE, H, TAU, GAIN, next, far, net, price, left, risk, deny, use, make, launch, speed, pos, cycles, share, step };
 })();
