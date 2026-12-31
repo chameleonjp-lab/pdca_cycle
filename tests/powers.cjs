@@ -5,6 +5,13 @@ const Core=new Function(fs.readFileSync(root+'/js/core.js','utf8')+';return Core
 const Rule=new Function(fs.readFileSync(root+'/js/auto.js','utf8').split('const Auto =')[0]+';return Rule')();
 const copy=x=>JSON.parse(JSON.stringify(x)),end=S=>{S=copy(S);while(!S.over)Core.step(S);return S;};
 function ride(sec=22){const S=Core.make();let t=0,i=0;while(t<sec){while(i<4&&t>=[0,.9,1.9,2.8][i])Core.launch(S,[17,15,13,16][i++]);Core.step(S);t+=Core.H;}S.sales=900;S.lost=0;return S;}
+// 途中の控え（数字だけの配列）を、計算できる形に戻す。並びは js/main.js の Run と同じ
+function unpack(o){
+  const a=JSON.parse(o),S=Core.make();assert.equal(a[0],1);
+  ['sales','spent','lost','banked','paid','boost','heal','fix'].forEach((k,i)=>S[k]=a[3+i]);S.lv=[...a[11]].map(Number);
+  for(const [i,k] of [[12,'touch'],[13,'flip']])S[k]=Object.fromEntries(a[i]?a[i].split(',').map(v=>[v,1]):[]);
+  S.rs=a.slice(14).map(([d,n,ph,wp,w,dir,laps,st,give,take],c)=>({c,th:n*Core.TAU+d,home:n*Core.TAU,dir,give,take,w,ph,wp,laps,st:['run','stop','gone'][st]}));S.next=S.rs.length;return S;
+}
 function rules(){
   const S=ride(),n=()=>Core.net(S),all=f=>S.rs.forEach(f);
   assert.equal(Core.deny(Core.make(),'boost'),'wait');
@@ -41,10 +48,10 @@ function taps(){
   const p=await b.newPage({viewport:{width:390,height:700},locale:'ja-JP'}),errors=[];p.on('pageerror',e=>errors.push(e.message));
   await p.addInitScript(()=>localStorage.setItem('pdca-guide2','play,auto,tap'));
   await p.route('**/*',r=>{const u=new URL(r.request().url());if(u.origin!=='https://game.test')return r.abort();const f=path.resolve(root,'.'+(u.pathname==='/'?'/index.html':u.pathname));return fs.existsSync(f)?r.fulfill({path:f}):r.abort();});
-  await p.addInitScript(()=>{const f=sessionStorage.getItem('fin');if(f){sessionStorage.removeItem('fin');sessionStorage.removeItem('pdca-run');localStorage.setItem('pdca-save',f);}});
+  await p.addInitScript(()=>{const f=sessionStorage.getItem('fin');if(f){sessionStorage.removeItem('fin');sessionStorage.removeItem('pdca-run');localStorage.removeItem('pdca-run');localStorage.setItem('pdca-save',f);}});
   await p.addInitScript(()=>{const k=sessionStorage.getItem('keep');if(k){sessionStorage.removeItem('keep');sessionStorage.setItem('pdca-run',k);}});
   await p.addInitScript(st=>{if(!localStorage.first){localStorage.first='1';localStorage.setItem('pdca-save',JSON.stringify({earn:1000,own:{},corp:{rev:7,cash:5}}));sessionStorage.setItem('pdca-run',st);}},JSON.stringify({t:Date.now(),S:start}));
-  const run=()=>p.evaluate(()=>JSON.parse(sessionStorage.getItem('pdca-run')).S),bank=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('pdca-save')));
+  const raw=()=>p.evaluate(()=>localStorage.getItem('pdca-run')),run=async()=>unpack(await raw()),bank=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('pdca-save')));
   const enter=async()=>{await p.locator('#boot').waitFor({state:'detached',timeout:40000});await p.click('#hb');};
   await p.goto('https://game.test/',{waitUntil:'domcontentloaded'});await enter();
   const size=()=>p.evaluate(()=>document.getElementById('stage').clientHeight),h=await size();
@@ -56,6 +63,11 @@ function taps(){
   let k=await bank();assert.equal(k.earn-1000,s.sales);assert.equal(k.used,500);assert.deepEqual(k.corp,{rev:7,cash:5}); // 前の「会社をつくる」の記録は、消えずに残る
   // 途中で読み直しても、回数・レベル・貯金が残る
   await p.reload({waitUntil:'domcontentloaded'});await enter();s=await run();assert.equal(s.spent,500);assert.deepEqual(s.lv,[1,1,1,1]);
+  // ホームに戻っても、開き直しても、続きから遊べる。出入りをくり返しても貯金は二重に増えない
+  await p.click('#home');s=await run();const cash=(await bank()).earn,laps=s.rs.map(o=>o.laps);assert.equal(cash-1000,s.sales);assert((await raw()).length<400);assert.match(await p.textContent('#gr'),/続きから/);
+  await p.reload({waitUntil:'domcontentloaded'});await p.locator('#boot').waitFor({state:'detached',timeout:40000});
+  assert(await p.isVisible('#go'));assert.match(await p.textContent('#gr'),/続きから/);assert.equal((await bank()).earn,cash);
+  await p.click('#go');await p.evaluate(()=>dispatchEvent(new Event('pagehide')));s=await run();s.rs.forEach((o,i)=>assert(o.laps>=laps[i]));assert.equal(s.spent,500);assert.equal((await bank()).earn-1000,s.sales);
   // 使ったあとのスキップは、最後まで待った結果と同じ
   await p.waitForFunction(()=>!document.getElementById('sk').disabled);
   if(await p.isEnabled('[data-p=boost]'))await p.click('[data-p=boost]');
@@ -65,7 +77,7 @@ function taps(){
   assert.deepEqual(seen.laps,last.rs.map(o=>o.laps));assert.equal(seen.sales,last.sales);assert(seen.spent.includes(String(last.spent)));
   k=await bank();assert.equal(k.earn-k.used,1000+last.sales-last.spent);
   // やり直すと、すべて元に戻る。ホームに光る輪が残らない
-  await p.click('#retry');assert(await p.isDisabled('[data-p=boost]'));assert(await p.isVisible('#goal'));
+  await p.click('#retry');assert(await p.isDisabled('[data-p=boost]'));assert(await p.isVisible('#goal'));assert.equal(await raw(),null);
   assert.equal((await bank()).used,k.used);assert.deepEqual(errors,[]);
   // 残り1文字か、Doが砕けたときだけ、スキップが点滅する
   for(const [gone,want] of [[[],false],[[0],false],[[1],true],[[0,2,3],true]]){

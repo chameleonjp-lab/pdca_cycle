@@ -224,5 +224,6 @@ const Auto = (() => {
   }
   // 画面に渡す4文字の位置とヒビ。u＝見た目が同じ速さになる、周の数
   const poses = even => [0, 1, 2, 3, ...(d.ev && d.ev.s && d.ev.k === 'foe' && !d.ev.pick ? [4] : [])].map(c => ({ c, th: even(d.at - (c > 3 ? .875 : c / 4)), ph: .62, dir: -1, w: -1, give: +(c < 4 && d.wear >= 25), take: +(c < 4 && d.wear >= 50), st: 'run' }));
-  return { met() { d.met = 1; store(true); }, init, open, restart, tick, poses, close(send = true) { if (d) store(send); }, cycles: () => d ? d.cyc : 0, fast: () => !!d && d.fast > 0, hot: () => !!d && d.hot > 0, calm: () => !!d && !d.offer && !Rule.asking(d) };
+  const place = x => Rule.valid(x) && x.sum + x.cyc > 0 ? msg('c_prj', PJ[x.n].k) : ''; // ホームに出す、いまの事業
+  return { place, met() { d.met = 1; store(true); }, init, open, restart, tick, poses, close(send = true) { if (d) store(send); }, cycles: () => d ? d.cyc : 0, fast: () => !!d && d.fast > 0, hot: () => !!d && d.hot > 0, calm: () => !!d && !d.offer && !Rule.asking(d) };
 })();

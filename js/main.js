@@ -60,7 +60,7 @@ const Bank = (() => {
   };
 })();
 /* ----- 途中の記録 -----
-   端末がページを読み直しても続きから遊べるように、滑っている間は1秒ごとに今の状態を控える */
+   端末がページを読み直しても続きから遊べるように、滑っている間は3秒ごとに今の状態を控える。ホームへ戻ったときも残し、次に「PDCAを回す」を押すと続きから始まる */
 function validRun(s) {
   if (!s || s.ver !== 7 || !Array.isArray(s.rs) || !s.rs.length || s.rs.length > 4 ||
       s.next !== s.rs.length || typeof s.over !== 'boolean' ||
@@ -73,11 +73,32 @@ function validRun(s) {
     Math.abs(o.w) <= 10 && Math.abs(o.wp) <= 30 && [-1,1].includes(o.dir) &&
     [o.give,o.take,o.laps].every(n => Number.isSafeInteger(n) && n >= 0));
 }
-const Run = {
-  save() { try { S.rs.length && !S.over ? sessionStorage.setItem('pdca-run', JSON.stringify({ t: Date.now(), S })) : sessionStorage.removeItem('pdca-run'); } catch (e) {} },
-  load() { try { const d = JSON.parse(sessionStorage.getItem('pdca-run')); if (d && validRun(d.S) && !d.S.over && Date.now() - d.t < 18e5) return d.S;
-      sessionStorage.removeItem('pdca-run'); return null; } catch (e) { return null; } }
-};
+/* 控えは1件だけで、数字を並べた250字ほどの短い文字にする。同じ中身は書き直さない。
+   [形式, 保存した時刻(秒), 1＝遊んでいる途中・0＝ホームに戻った, 売上…, レベル, 接触, 入れ替わり, 文字ごとの列…] */
+const Run = (() => {
+  const KEY = 'pdca-run', NUM = ['sales', 'spent', 'lost', 'banked', 'paid', 'boost', 'heal', 'fix'], ST = ['run', 'stop', 'gone'], r4 = v => Math.round(v * 1e4) / 1e4; let last = '';
+  const pack = (S, on) => [1, Math.floor(Date.now() / 1000), on, ...NUM.map(k => S[k] || 0), S.lv.join(''), Object.keys(S.touch).join(), Object.keys(S.flip).join(),
+    ...S.rs.map(o => [r4(o.th - o.home), Math.round(o.home / Core.TAU), r4(o.ph), r4(o.wp), r4(o.w), o.dir, o.laps, ST.indexOf(o.st), o.give, o.take])];
+  const set = s => Object.fromEntries(s ? s.split(',').map(k => [k, 1]) : []);
+  function open(a) {
+    if (!Array.isArray(a) || a[0] !== 1 || a.length < 15 || ![11, 12, 13].every(i => typeof a[i] === 'string') || !a.slice(14).every(o => Array.isArray(o) && o.length === 10 && o.every(Number.isFinite))) return null;
+    const S = Core.make(); NUM.forEach((k, i) => S[k] = a[3 + i]); S.lv = [...a[11]].map(Number); S.touch = set(a[12]); S.flip = set(a[13]);
+    S.rs = a.slice(14).map(([d, n, ph, wp, w, dir, laps, st, give, take], c) => ({ c, th: n * Core.TAU + d, home: n * Core.TAU, dir, give, take, w, ph, wp, laps, st: ST[st] })); S.next = S.rs.length;
+    return validRun(S) ? { S, on: a[2] === 1, age: Date.now() / 1000 - a[1] } : null;
+  }
+  const drop = () => { last = ''; try { localStorage.removeItem(KEY); } catch (e) {} };
+  function save(on = 1) { // まだ1文字も流していないときは、前の控えに触らない
+    if (S.over) return drop(); if (!S.rs.length) return;
+    const a = pack(S, on), same = JSON.stringify([on, a.slice(3)]); if (same === last) return;
+    try { localStorage.setItem(KEY, JSON.stringify(a)); last = same; } catch (e) {}
+  }
+  function load() { // { S, on, age（秒） }。なければ null
+    try { const o = sessionStorage.getItem(KEY); if (o) { sessionStorage.removeItem(KEY); const d = JSON.parse(o); if (d && validRun(d.S) && !d.S.over) return { S: d.S, on: true, age: (Date.now() - d.t) / 1000 }; } } catch (e) {} // 前の版の控え
+    try { const o = localStorage.getItem(KEY); if (!o) return null; const d = open(JSON.parse(o)); if (d) return d; } catch (e) {}
+    drop(); return null;
+  }
+  return { save, load, drop };
+})();
 addEventListener('pagehide', () => { Bank.deposit(true); Run.save(); });
 
 /* ----- 音 ----- */
@@ -777,7 +798,7 @@ function startGame() {
     cancelInput(); Koma.hide(); lead = 0; Ahead.of = Ahead.end = null;
     stage.querySelectorAll('.pop').forEach(e => e.remove());
     Bank.deposit(true); hold('');
-    Snd.room(home ? 'home' : 'play'); hush(); S = Object.assign(Core.make(), plus); place(); Run.save(); Snd.fresh(); endT = -1; acc = 0; rate = 1; noteT = 0; shake = 0; drag = 0; view.reset();
+    Snd.room(home ? 'home' : 'play'); hush(); S = Object.assign(Core.make(), plus); place(); Snd.fresh(); endT = -1; acc = 0; rate = 1; noteT = 0; shake = 0; drag = 0; view.reset();
     $('ff').setAttribute('aria-pressed', 'false'); $('res').hidden = true; board(); ui();
   }
   // 音が出ないまま勝手に進まないように、止めて待つ。「続ける」に触れてもらえば、iPhoneでも音を出し直せる
@@ -805,7 +826,7 @@ function startGame() {
     });
     if (S.rs.length && !S.over && !home) {
       Ahead.work();
-      if (t - kept > 1000) { kept = t; Run.save(); }
+      if (t - kept > 3000) { kept = t; Run.save(); }
       if (Snd.lost()) return hold(msg('hold1'));
       const m = S.rs.filter(o => o.st === 'run'); Snd.play(m.length, Math.max(0, ...m.map(Core.speed)), rate > 1); }
     moveTalk(dt); ui(); $('goal').classList.toggle('off', lead > 0 || pid !== null || holdT > 0);
@@ -858,7 +879,7 @@ function startGame() {
     addEventListener(key, e => { if (e.pointerId === pid) cancelInput(); }, true);
   }
   addEventListener('pagehide', cancelInput);
-  addEventListener('resize', cancelInput);
+  addEventListener('resize', cancelInput); addEventListener('resize', () => { if (filming && !$('mv').hidden) fitName(); });
   // キーボード：左の矢印キーを長く押すほど速い
   addEventListener('keydown', e => {
     if (!canLaunch() || pid !== null || e.code !== 'ArrowLeft') return;
@@ -907,9 +928,11 @@ function startGame() {
   $('ff').onclick = e => {
     rate = rate === 1 ? 3 : 1; e.currentTarget.setAttribute('aria-pressed', rate > 1); };
   $('sk').onclick = () => { if (!Ahead.ready()) return; Ahead.take(); hush(); endT = -1; acc = 0; board(); ui(); result(); };
-  $('again').onclick = () => { spin ? Auto.restart() : reset(); $('again').blur(); };
-  $('retry').onclick = () => { reset(); $('retry').blur(); };
-  function show(h, plus, auto = false) { if (spin) Auto.close(); spin = auto; home = h; document.body.classList.toggle('auto', auto); document.body.classList.toggle('home', h); document.body.classList.remove('shop'); reset(plus); $('hint').hidden = h; fit(); }
+  $('again').onclick = () => { if (spin) Auto.restart(); else { Bank.deposit(true); Run.drop(); reset(); } $('again').blur(); };
+  $('retry').onclick = () => { Run.drop(); reset(); $('retry').blur(); };
+  // ホームの2つのボタンに、途中の記録があることを出す
+  function resumes() { const d = Run.load(), a = Bank.auto(); $('gr').hidden = !d; if (d) $('gr').textContent = msg('m_rs', yen(Core.net(d.S))); const on = Auto.place(a); $('ga').hidden = !on; if (on) $('ga').textContent = msg('m_rs', on); }
+  function show(h, plus, auto = false) { if (h && !home && !spin) { Bank.deposit(true); Run.save(0); } if (spin) Auto.close(); spin = auto; home = h; document.body.classList.toggle('auto', auto); document.body.classList.toggle('home', h); document.body.classList.remove('shop'); reset(plus); $('hint').hidden = h; if (h) resumes(); fit(); }
   /* ----- 会話 ----- 話している間は、ゲームを止める。返事は Story の台本しだい */
   async function scene(scene, ...a) { if (talking) return; talking = true; cancelInput(); Snd.room('home'); try { return await Story[scene](...a); } finally { talking = false; if (spin) Snd.room('play'); } }
   async function visit(enter, mark) { lines('p'); // 事業拡大のモードに入る前。はじめては社長が訪ねてくる。2回目からは、ひとこと
@@ -958,7 +981,7 @@ function startGame() {
     ask: () => Snd.fx('pass'), lap: c => Snd.say(c), cash: () => Snd.cash(), beat: (i, just) => Snd.fx(just ? 'just' : 'beat', i), slip: big => Snd.fx(big ? 'break' : 'back'), good: () => Snd.chime(), use: k => k === 'boost' ? Snd.fx('launch', 0) : k === 'heal' ? Snd.fx('confirm') : Snd.chime() });
   $('toAuto').onclick = () => visit(() => { show(false, undefined, true); Auto.open(); board(); $('toAuto').blur(); coach(); }, Auto.met);
   addEventListener('pagehide', () => { if (spin) Auto.close(); });
-  $('go').onclick = () => { show(false); $('go').blur(); tour('play'); };
+  $('go').onclick = () => { const d = Run.load(); show(false, d ? d.S : undefined); $('go').blur(); if (d) hint(msg('m_ba', msg('again')), 4); tour('play'); };
   $('home').onclick = $('toHome').onclick = () => show(true);
   $('vs').onclick = e => { const b = e.target.closest('button'); if (!b) return; Snd.wake(); Snd.pick(b.id.slice(2)); [...$('vs').children].forEach(x => x.setAttribute('aria-pressed', x === b)); };
   document.addEventListener('visibilitychange', () => { if (document.hidden) { cancelInput(); Bank.deposit(true); Run.save(); if (spin) Auto.close(); } Snd.pause(document.hidden); });
@@ -1074,7 +1097,7 @@ function startGame() {
   const say = t => { $('mt').innerHTML = t ? phrase(t) : ''; };
   const colors = () => ({ own: { word: inks.f, edge: inks.r }, word: inks.f.map(c => c || BASE.f), shade: CH.map((_, i) => Bank.col('s' + i)), side: inks.e, course: Bank.col('course'), rimB: Bank.col('rimB'), rimW: Bank.col('rimW'), edge: inks.r.map(c => c || BASE.r), text });
   // 動画の文字・側面・ふちの色。ショップとは別に持ち、買わなくても変えられる。
-  // '' は選んでいない印。基本の動画では BASE の色（側面は影と同じ色）、20案では案ごとの色になる
+  // '' は選んでいない印。基本の動画では BASE の色（側面は影と同じ色）、1〜50 では案ごとの色になる
   const BASE = { f: '#080808', r: '#ffffff' }, T0 = { f: '', e: '', r: '' }, inks = {}; let tw = -1, tk = 'f', tmix = [0, 0, 0], soon = 0;
   try {
     const d = JSON.parse(localStorage.getItem('pdca-movie')) || {}, r0 = localStorage.getItem('pdca-edge') === 'black' ? '#080808' : '';
@@ -1095,7 +1118,7 @@ function startGame() {
   $('tk').onclick = e => { const b = e.target.closest('button'); if (b) { tk = b.dataset.k; tset(); } };
   $('tc').onclick = e => { const b = e.target.closest('button'); if (b) { dye(b.dataset.c || T0[tk]); if (!b.dataset.c && demo) look(); tset(); } };
   $('tc').oninput = e => { tmix[+e.target.id.slice(2)] = +e.target.value; dye(hex(...tmix)); };
-  /* 構成。0 は基本の動画、1〜20 は js/ideas.js と js/ideas2.js。選んだものは、次に開いたときも残す */
+  /* 構成。0 は基本の動画、1〜50 は js/ideas.js〜ideas5.js。選んだものは、次に開いたときも残す */
   let design = 0, demo = null, demoRaf = 0, demoFrom = 0, demoAt = 0, still = false, demoGap = 33;
   try { const n = +localStorage.getItem('pdca-design'); if (Number.isInteger(n) && n >= 0 && n <= Ideas.LIST.length) design = n; } catch (e) {}
   const running = () => demo && !still && filming && !busy && !film && !document.hidden;
@@ -1105,24 +1128,30 @@ function startGame() {
     demoRaf = 0; if (!running()) return; demoRaf = requestAnimationFrame(roll); if (ts - demoAt < demoGap - 4) return;
     demoAt = ts; const t = performance.now(); demo.draw((t - demoFrom) / 1000 % demo.len); demoGap = Math.max(33, Math.min(200, demoGap * .8 + (performance.now() - t) * 2 * .2));
   }
-  function look() { // 作る前の見本。基本の動画は完成の1枚、20案は動く絵
+  function look() { // 作る前の見本。基本の動画は完成の1枚、1〜50 は動く絵
     if (!design) { rest(); return Movie.still($('mcv'), shape, colors(), outputQuality()); }
     const old = demo; demo = Movie.live($('mcv'), { design, shape, col: colors() }, outputQuality()); if (old) old.clear();
     demo.draw(((still ? demoAt : performance.now()) - demoFrom) / 1000 % demo.len); kick();
   }
   function plans() { // 選ぶ欄
-    $('ds').innerHTML = [msg('d0'), ...Ideas.LIST.map((_, i) => `${i + 1}. ${msg('d' + (i + 1))}`)].map((s, i) => `<option value="${i}">${s}</option>`).join(''); $('ds').value = design; pausing();
+    const one = i => `<option value="${i}">${i ? i + '. ' : ''}${msg('d' + i)}</option>`; let s = one(0); // 10個ずつ見出しで分ける
+    for (let i = 1; i <= Ideas.LIST.length; i += 10) s += `<optgroup label="${msg('g' + (i + 9) / 10)}">${Array.from({ length: 10 }, (_, j) => one(i + j)).join('')}</optgroup>`; $('ds').innerHTML = s; $('ds').value = design; fitName(); pausing();
+  }
+  const ruler = document.createElement('canvas').getContext('2d');
+  function fitName() { // 長い名前は、欄に収まるまで字を小さくする（11pxより小さくはせず、残りは「…」）
+    const e = $('ds'); e.style.fontSize = ''; const c = getComputedStyle(e), room = e.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight) - 4, size = parseFloat(c.fontSize); if (room <= 0) return;
+    ruler.font = `${c.fontWeight} ${size}px ${c.fontFamily}`; const w = ruler.measureText(e.options[e.selectedIndex].text).width; if (w > room) e.style.fontSize = Math.max(11, Math.floor(size * room / w * 10) / 10) + 'px';
   }
   function pausing() { $('dp').hidden = !design || busy || !!film; $('dp').setAttribute('aria-pressed', still); $('dp').setAttribute('aria-label', msg(still ? 'dplay' : 'dstop')); }
   function freeze(on) { const t = performance.now(); if (on === still) return; if (on) demoAt = t; else demoFrom += t - demoAt; still = on; pausing(); kick(); }
   function pickPlan(n) {
     if (film || $('dz').hidden) return; const all = Ideas.LIST.length + 1; design = (n + all) % all; try { localStorage.setItem('pdca-design', design); } catch (e) {}
-    $('ds').value = design; begin(); if (!turned) facing(design ? 'tall' : 'wide'); stand();
+    $('ds').value = design; fitName(); begin(); if (!turned) facing(design ? 'tall' : 'wide'); stand();
   }
   // 見本を頭から流す。止めてあるときは止めたまま、文字が読める場面を見せる
   function begin() { const t = performance.now(); if (still) demoAt = t; demoFrom = still ? t - 600 : t; }
   function facing(v) { shape = v; for (const b of $('shape').children) b.setAttribute('aria-pressed', b.id === 's-' + v); }
-  $('ds').onchange = e => pickPlan(+e.target.value); $('dl').onclick = () => pickPlan(design - 1); $('dr').onclick = () => pickPlan(design + 1); $('dp').onclick = () => freeze(!still);
+  $('ds').onchange = e => pickPlan(+e.target.value); $('ds').addEventListener('pointerdown', () => { $('ds').style.fontSize = ''; }); $('ds').addEventListener('blur', fitName); /* 小さい字の欄を押すと画面が拡大される端末があるので、押している間は元の大きさ */ $('dl').onclick = () => pickPlan(design - 1); $('dr').onclick = () => pickPlan(design + 1); $('dp').onclick = () => freeze(!still);
   document.addEventListener('visibilitychange', () => { kick(); });
   // 使い終わったら、動画・絵・音を全部手放して軽くする（貯金と買った色は消さない）
   function purge() {
@@ -1247,7 +1276,7 @@ function startGame() {
   const go = n => { step = n; $('mv').dataset.step = n; $('mvBack').textContent = msg(n === 2 ? 'pickw' : 'pickc'); if (n === 2) { tset(); $('tp').scrollTop = 0; } };
   $('nx').onclick = () => go(2); $('nx2').onclick = () => go(3);
   $('mvBack').onclick = () => { if (step === 3) { purge(); stand(); } go(step - 1); };
-  $('toMovie').onclick = () => { filming = true; begin(); if (!turned) facing(design ? 'tall' : 'wide'); Snd.tidy(); plans(); choose4(); learn(); go(1); $('mv').hidden = false; stand(); document.fonts?.load(`400 90px "Dela Gothic One"`, 'PlanDoCheckActionPDCA').then(() => { if (filming && !busy && !film) stand(); }, () => {}); };
+  $('toMovie').onclick = () => { filming = true; begin(); if (!turned) facing(design ? 'tall' : 'wide'); Snd.tidy(); plans(); choose4(); learn(); go(1); $('mv').hidden = false; fitName(); stand(); document.fonts?.load(`400 90px "Dela Gothic One"`, 'PlanDoCheckActionPDCA').then(() => { if (filming && !busy && !film) stand(); }, () => {}); };
   $('mvHome').onclick = () => { purge(); filming = false; $('mv').hidden = true; Snd.room('home'); };
   $('shape').onclick = e => { const b = e.target.closest('button'); if (!b) return; turned = true; facing(b.id.slice(2)); stand(); };
   $('mk').onclick = () => make(false);
@@ -1262,7 +1291,7 @@ function startGame() {
     if (w > m && m) h.style.fontSize = Math.floor(parseFloat(getComputedStyle(h).fontSize) * m / w) + 'px';
   }
   function relang() {
-    syncQuality();
+    syncQuality(); resumes();
     syncSound(); $('ru').textContent = Lang.unit(1); slot.forEach(e => e.u.textContent = Lang.ja ? '周' : '');
     $('vs').innerHTML = VS.map(([w, l]) => `<button id="v-${w}" aria-pressed="${w === Snd.who}">${msg(l)}</button>`).join('');
     $('tc').innerHTML = pal('t', tmix); cash('sv', 'su', shown); $('pw').setAttribute('aria-label', msg('u_c')); cash('mn', 'mu', Bank.left()); view.canvas.setAttribute('aria-label', document.title);
@@ -1302,8 +1331,8 @@ window.startPDCA = async (report, active) => {
   const hot = window.claude?.hot;
   hot?.snapshot?.(() => ({ S }));
   const data = hot?.ready ? await new Promise(ok => hot.ready(ok)) : hot?.data;
-  const saved = validRun(data?.S) ? data.S : Run.load();
-  if (saved) S = saved;
+  const saved = validRun(data?.S) ? { S: data.S, on: true, age: 0 } : Run.load();
+  if (saved && saved.on && saved.age < 1800) S = saved.S; // 遊んでいる途中で読み直された。時間がたっていれば、ホームから選んでもらう
   await Snd.prepare(report);
   if (active()) startGame();
 };

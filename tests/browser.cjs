@@ -375,7 +375,7 @@ async function checks() {
   assert.deepEqual(await state(),empty);
   await p.keyboard.down('ArrowLeft');await p.click('#home');await p.keyboard.up('ArrowLeft');
   await p.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
-  assert.equal(await p.evaluate(()=>sessionStorage.getItem('pdca-run')),null);
+  assert.equal(await p.evaluate(()=>localStorage.getItem('pdca-run')),null);
   await p.click('#go');
   const cdp=await p.context().newCDPSession(p);
   const send=(type,x)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:x?[{x,y:260,id:1}]:[]});
@@ -384,12 +384,12 @@ async function checks() {
   }
   await swipe();assert.equal((await state())[1],'next');
   await p.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
-  const saved=await p.evaluate(()=>sessionStorage.getItem('pdca-run'));
-  assert.equal(JSON.parse(saved).S.next,1);
+  const saved=await p.evaluate(()=>localStorage.getItem('pdca-run'));
+  assert.equal(JSON.parse(saved).length,15);assert(saved.length<400);
   await p.close();
   p=await page();
   await ready(p,'2d');
-  await p.addInitScript(saved=>sessionStorage.setItem('pdca-run',saved),saved);
+  await p.addInitScript(saved=>{if(!sessionStorage.seen){sessionStorage.seen=1;localStorage.setItem('pdca-run',saved);}},saved);
   await p.reload();await ready(p,'2d');await p.locator('#hb').waitFor();
   await p.click('#hb');assert.equal((await state())[1],'next');
   for(let i=0;i<3;i++) {
@@ -399,7 +399,7 @@ async function checks() {
     });
   }
   await p.click('#ff');await p.click('#sk');await p.locator('#res').waitFor();
-  const totals=await p.evaluate(()=>[Number(rs.innerText.replaceAll(',','')),JSON.parse(localStorage.getItem('pdca-save'))?.earn||0,sessionStorage.getItem('pdca-run')]);
+  const totals=await p.evaluate(()=>[Number(rs.innerText.replaceAll(',','')),JSON.parse(localStorage.getItem('pdca-save'))?.earn||0,localStorage.getItem('pdca-run')]);
   assert.equal(totals[0],totals[1]);assert.equal(totals[2],null);
   await p.click('#retry');assert.deepEqual(await state(),empty);
   assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('pdca-save'))?.earn||0),totals[0]);

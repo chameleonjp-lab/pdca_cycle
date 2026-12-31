@@ -432,6 +432,7 @@ body.home:not(.shop) #stage{width:100%;max-width:440px;height:clamp(110px,24vh,2
 #gos{display:grid;gap:14px}
 #gos button{min-width:0;min-height:60px;padding:8px 14px;border-radius:12px;font:400 clamp(17px,5.2vw,22px)/1.25 var(--big);white-space:normal;text-wrap:balance}#gos wbr{display:none}
 #go{background:var(--w);color:var(--k)}
+#gos small{display:block;margin-top:3px;font:700 12.5px/1.3 var(--txt);opacity:.78}#gos small[hidden]{display:none}
 #ex{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-top:22px}
 #ex button{display:grid;grid-template-rows:26px auto;gap:7px;justify-items:center;align-content:start;min-width:0;min-height:62px;padding:6px 0;border:0;font-size:12px;line-height:1.3;white-space:normal;overflow-wrap:anywhere}
 #ex button span{min-width:0;max-width:100%}:root:lang(ja) #ex{grid-template-columns:repeat(4,auto);justify-content:space-around}:root:lang(ja) #ex button{white-space:nowrap}

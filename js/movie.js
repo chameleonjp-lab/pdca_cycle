@@ -252,7 +252,7 @@ window.Movie = (() => {
     });
   }
 
-  /* 1本分の絵。design が 0 なら基本の動画、1〜20 は js/ideas.js・js/ideas2.js の構成。
+  /* 1本分の絵。design が 0 なら基本の動画、1〜50 は js/ideas.js〜ideas5.js の構成。
      { W, H, len, draw(x, t), clear } を返す。draw は canvas の大きさに合わせて描く */
   function scene({ design = 0, shape, col, wave = 0 }, density = 1, lite = false) {
     if (!design) {
@@ -385,7 +385,7 @@ window.Movie = (() => {
         k.draw(x,!design && t < HIT[0] ? seconds+t : t);
         return cv;
       };
-      // 20案は場面ごとに色が変わるので、色表の見本を1本の全体から取る
+      // 1〜50 は場面ごとに色が変わるので、色表の見本を1本の全体から取る
       const own=design && {word:k.colors,shade:[],edge:[]}, shots=design ? Array.from({length:14},(_,i)=>(i+.4)/14) : undefined;
       return await PdcaGif.encode({width,height,col:own || col,render,seconds,alive,tick,shots});
     } finally { k.clear(); cv.width=cv.height=0; }

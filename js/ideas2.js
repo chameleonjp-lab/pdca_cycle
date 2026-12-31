@@ -1,4 +1,4 @@
-/* 動画の構成 11〜20（ideas.js の続き）。決まりは同じ：8秒で3周と締め、t=8 の絵は t=0 と同じ。
+/* 動画の構成 11〜20（ideas.js の続き。21〜50 は ideas3.js〜ideas5.js）。決まりは同じ：8秒で3周と締め、t=8 の絵は t=0 と同じ。
    並びと矢印は右回り、文字の輪ごと回すときは左へ。最後は A が P を動かして、次の周に入る。 */
 (() => {
   const { W, H, TAU, INK, FONT, SHAPE, cl, mix, seg, ez, out, into, back, boing, rnd, tone, fill, dot, box, glyph, word, jump, rays, burst } = Ideas.kit;
@@ -294,4 +294,5 @@
     /* 19 だまし絵の階段：ずっと登っているのに、Aの先はなぜか最初のP。登る人は周ごとに増える。 */ { top: 1.539, draw: stairs, wave: 'triangle', fx: (t, o, h) => { h('lowpass', 1500, 500, t, .06, .6); o('triangle', 440, 660, t, .14, .4); o('triangle', 660, 880, t + .07, .14, .3); } },
     /* 20 パタパタ案内板：昔の空港の案内板のように、板がめくれて単語が変わる。3周目は板の集まりが巨大な文字を描く。 */ { top: 1.305, draw: flaps, wave: 'square', fx: (t, o, h) => tick(h, t, 9, .024, 2100, .6) }
   );
+  Object.assign(Ideas.kit, { root, words4, U, eyes, legs, grain, tick }); // ideas3.js〜ideas5.js（21〜50）でも使う
 })();
