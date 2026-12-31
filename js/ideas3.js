@@ -108,9 +108,9 @@
     const block = (j, X, Y, rot = 0, sx = 1, sy = 1) => { x.save(); x.translate(X, Y); x.rotate(rot); x.scale(sx, sy); box(x, -bw / 2 + 12, -bh / 2 + 14, bw, bh - 6, 44, tone(k.K[j], INK, .45), 0); box(x, -bw / 2, -bh / 2 + 3, bw, bh - 6, 44, k.K[j], 10); x.fillStyle = '#ffffff40'; x.fillRect(-bw / 2 + 40, -bh / 2 + 16, bw - 80, 14); glyph(x, j, -bw / 2 + 92, 0, 126, { face: '#fff', dx: 28, dy: 34 }); word(x, k.T[j], 78, 0, 350, 104, { d: .08 }); x.restore(); };
     const drop = into(seg(hit, .3, .62)), sway = Math.sin(b.t * 9) * [.004, .01, .02][b.lap] * (fin < 0 ? 1 : 0), jig = p0 < 1 ? Math.sin(p0 * 20) * 9 * (1 - p0) : 0;
     for (let m = 3; m >= 0; m--) {
-      const j = (i + m) % 4; if (fin >= 0) { const q = spin * TAU * (m % 2 ? 1 : -1); block(j, 360 + Math.sin(spin * Math.PI) * (m % 2 ? 40 : -40), y0(m) - lift * (150 + m * 130), ez(spin) * (m % 2 ? 1 : -1) * TAU); continue; }
+      const j = (i + m) % 4; if (fin >= 0) { block(j, 360 + Math.sin(spin * Math.PI) * (m % 2 ? 40 : -40), y0(m) - lift * (150 + m * 130), ez(spin) * TAU); continue; }
       if (m === 0 && hit > 0) { // 右から打たれ、左から上へ回って、いちばん上へ積まれる
-        const m2 = fly < .5 ? quad([360, y0(0)], [-330, y0(0)], [-60, 520], fly * 2) : quad([-60, 520], [100, -60], [360, y0(3) - 24 * (1 - fly)], fly * 2 - 1); block(j, m2[0], m2[1], -fly * TAU); continue; }
+        const m2 = fly < .5 ? quad([360, y0(0)], [-330, y0(0)], [-60, 520], fly * 2) : quad([-60, 520], [100, -60], [360, y0(3) - 24 * (1 - fly)], fly * 2 - 1); block(j, m2[0], m2[1], fly * TAU); continue; }
       block(j, 360 + jig * m * .5 + sway * m * 400, y0(m) + (m ? drop * bh : 0), jig * .002 * m, 1, 1 - (p0 < .3 ? .05 : 0));
     }
     // だるま
@@ -121,16 +121,16 @@
     if (hit > 0 && hit < .4) star(x, 610, y0(0), 130 * (1 - hit * 2), 9, '#fff', 9, 0, .5); if (fin > .84) burst(x, 360, floor, seg(fin, .84, 1), { n: 14, r: 300, line: 1, size: 18, c: ['#fff'] });
   }
 
-  /* ===== 25. お手玉の名人 ===== */
+  /* ===== 25. お手玉の名人 ===== 4文字は右回りに飛び、てっぺんを P→D→C→A の順に通る */
   function juggle(x, b, k) {
     const i = b.i, fin = b.fin, v = fin < 0 ? b.k + ez(seg(b.f, .42, 1)) : 12, hi = [0, 50, 80][b.lap], toss = fin < 0 ? 0 : seg(fin, .06, .32), fall = fin < 0 ? 0 : seg(fin, .66, .96), rx = 236, ry = 262 + hi, cy = 500 + hi * .62;
     fill(x, k.K[(i + 1) % 4]); const a0 = b.t * TAU / 8; for (let j = 0; j < 12; j++) if (j % 2) poly(x, [[360, 330], ...[j, j + 1].map(q => [360 + Math.cos(q / 12 * TAU + a0) * 1500, 330 + Math.sin(q / 12 * TAU + a0) * 1500])], '#fff6e0'); oval(x, 360, 1210, 620, 210, '#7a2136', 0); oval(x, 360, 1190, 560, 170, '#f2b63d', 10);
     const look = fin < 0 ? 0 : 1; // 顔
     const X = 360, Y = 930; for (const d of [-1, 1]) { dot(x, X + d * 128, Y - 30, 62, INK); dot(x, X + d * 128, Y - 30, 54, k.K[(i + 2) % 4]); dot(x, X + d * 150, Y + 20, 48, INK); dot(x, X + d * 150, Y + 20, 41, k.K[(i + 2) % 4]); } dot(x, X, Y, 132, INK); dot(x, X, Y, 122, '#fff3e6'); const ga = -Math.PI / 2; for (const d of [-1, 1]) { oval(x, X + d * 48, Y - 40, 32, 42, '#fff', 7); dot(x, X + d * 48 + (fin < 0 ? Math.sin(v * TAU / 4) * 8 : 0), Y - 58, 14, INK); } dot(x, X, Y - 2, 32, INK); dot(x, X, Y - 2, 26, '#e6233a'); x.fillStyle = '#b3152b'; x.strokeStyle = INK; x.lineWidth = 7; x.beginPath(); if (fin > .3 && fin < .66) x.ellipse(X, Y + 66, 20, 24, 0, 0, TAU); else x.arc(X, Y + 34, 62, .2, Math.PI - .2); x.closePath(); x.fill(); x.stroke(); poly(x, [[X - 70, Y - 118], [X + 70, Y - 118], [X + 12, Y - 232]].map(([p, q]) => [p, q + 10]), k.K[i], 10);
     const hand = d => { const w = Math.sin(v * TAU / 2 + (d > 0 ? 0 : Math.PI)) * 22, hx = 360 + d * 246, hy = 900 + w - (fin > .02 && fin < .12 ? 60 : 0) + (fall > .8 ? 20 * Math.sin(fall * 30) * (1 - fall) : 0); line(x, [[360 + d * 90, 1090], [360 + d * 210, 1070], [hx, hy + 30]], INK, 62); line(x, [[360 + d * 90, 1090], [360 + d * 210, 1070], [hx, hy + 30]], k.K[(i + 3) % 4], 44); oval(x, hx, hy, 74, 46, '#fff', 9); for (const q of [-1, 0, 1]) oval(x, hx + q * 40, hy - 30, 17, 28, '#fff', 8, q * .3); };
-    const spot = j => { const a = -Math.PI / 2 + (j - v) * TAU / 4; return [360 + Math.cos(a) * rx, cy + Math.sin(a) * (Math.sin(a) > 0 ? 165 : ry), -Math.sin(a)]; };
-    [0, 1, 2, 3].map(j => [j, ...spot(j)]).sort((p, q) => p[3] - q[3]).forEach(([j, px, py, top]) => { let z = mix(190, 330, seg(top, -.4, 1)), rot = (v * .5 % 1) * 0 + Math.sin(v * TAU / 4 + j) * .25 * (b.lap + 1) * .5; if (fin >= 0) { if (toss > j * .12) py -= into(seg(toss, j * .1, .6 + j * .1)) * 1500 * (1 - 0); if (fall > 0) { const q = seg(fall, ((4 - j) % 4) * .1, .7 + ((4 - j) % 4) * .1); py = mix(-700, spot(j)[1], q < 1 ? q * q : 1); } else if (toss >= 1) return; }
-      if (b.lap === 2 && fin < 0) for (let q = 3; q > 0; q--) { const a = -Math.PI / 2 + (j - v + q * .09) * TAU / 4; x.globalAlpha = .3 / q + .08; dot(x, 360 + Math.cos(a) * rx, cy + Math.sin(a) * (Math.sin(a) > 0 ? 165 : ry), z * .42, q % 2 ? '#ffb01f' : '#ff5a1f'); x.globalAlpha = 1; }
+    const spot = j => { const a = -Math.PI / 2 + (v - j) * TAU / 4; return [360 + Math.cos(a) * rx, cy + Math.sin(a) * (Math.sin(a) > 0 ? 165 : ry), -Math.sin(a)]; };
+    [0, 1, 2, 3].map(j => [j, ...spot(j)]).sort((p, q) => p[3] - q[3]).forEach(([j, px, py, top]) => { let z = mix(190, 330, seg(top, -.4, 1)), rot = (v * .5 % 1) * 0 + Math.sin(v * TAU / 4 + j) * .25 * (b.lap + 1) * .5; if (fin >= 0) { if (toss > j * .12) py -= into(seg(toss, j * .1, .6 + j * .1)) * 1500 * (1 - 0); if (fall > 0) { const q = seg(fall, j * .1, .7 + j * .1); py = mix(-700, spot(j)[1], q < 1 ? q * q : 1); } else if (toss >= 1) return; }
+      if (b.lap === 2 && fin < 0) for (let q = 3; q > 0; q--) { const a = -Math.PI / 2 + (v - j - q * .09) * TAU / 4; x.globalAlpha = .3 / q + .08; dot(x, 360 + Math.cos(a) * rx, cy + Math.sin(a) * (Math.sin(a) > 0 ? 165 : ry), z * .42, q % 2 ? '#ffb01f' : '#ff5a1f'); x.globalAlpha = 1; }
       big(x, k, j, px, py, z, { rot, line: '#fff', lw: 54 }); big(x, k, j, px, py, z, { rot, dx: 0, dy: 0, lw: 30 }); });
     hand(-1); hand(1);
     if (fin < 0) say(x, b, k, 1165, { size: 170 }); else { k.T.forEach((w, j) => { const z = back(seg(fin, .22 + j * .07, .4 + j * .07)) * (1 - seg(fin, .68, .78)); if (z > .02) word(x, w, 360, 190 + j * 142, 600, 130, { d: .1, z, face: '#fff' }); }); if (fin > .84) say(x, { ...b, i: 0, s: (fin - .84) * 3, len: .5 }, k, 1165, { size: 170 }); }
@@ -251,7 +251,7 @@
     /* 22 たまごがかえる：文字がたまごを産み、割れると次の文字が出る。Aは特大のたまごを産み、中から P が生まれる。 */ { top: 1.869, draw: hatch, wave: 'triangle', fx: (t, o, h) => { h('highpass', 2400, 4200, t, .07, .8); o('sine', 520, 1300, t + .04, .13, .5); } },
     /* 23 大砲リレー：四すみの大砲が、右回りに文字を撃ち合う。飛んでいる間に次の文字へ変わる。 */ { top: 1.793, draw: relayGun, wave: 'sawtooth', fx: (t, o, h) => { o('sine', 180, 34, t, .34, .9); h('lowpass', 1800, 120, t, .28, .9); } },
     /* 24 だるま落とし：いちばん下を打つと、右回りに飛んで、いちばん上へ積まれる。落とされた分だけ次が下へ来る。 */ { top: 1.761, draw: daruma, wave: 'triangle', fx: (t, o, h) => { o('sine', 640, 420, t, .1, .8); h('bandpass', 1500, 700, t, .06, .8, 3); o('triangle', 1280, 900, t, .05, .3); } },
-    /* 25 お手玉の名人：4文字を投げ続ける。高く投げ上げて全部が消え、少し間があって、全部が手に戻る。 */ { top: 1.712, draw: juggle, wave: 'square', fx: (t, o, h) => { o('sine', 420, 1050, t, .16, .55); h('lowpass', 1300, 500, t, .05, .5); } },
+    /* 25 お手玉の名人：4文字を右回りに投げ続ける。高く投げ上げて全部が消え、少し間があって、全部が手に戻る。 */ { top: 1.712, draw: juggle, wave: 'square', fx: (t, o, h) => { o('sine', 420, 1050, t, .16, .55); h('lowpass', 1300, 500, t, .05, .5); } },
     /* 26 4コマ大乱闘：こまの枠を破って、次の文字を突く。やられた文字が、その次を突く。 */ { top: 1.483, draw: comic, wave: 'sawtooth', fx: (t, o, h) => { h('lowpass', 3400, 260, t, .12, 1); o('square', 240, 70, t, .14, .4); } },
     /* 27 花火の連鎖：火花が次の花火に火をつけ、夜空に文字が開く。街じゅうの連発のあと、また P が開く。 */ { top: 1.93, draw: fireworks, wave: 'sine', fx: (t, o, h) => { o('sine', 110, 40, t, .4, .9); h('bandpass', 2600, 500, t, .5, .5); h('highpass', 6000, 9000, t + .08, .3, .2); } },
     /* 28 ふくらむ風船：空気を入れすぎて割れると、中から次の風船が出る。周ごとに大きくふくらむ。 */ { top: 2.226, draw: inflate, wave: 'sine', fx: (t, o, h) => { h('highpass', 1800, 5200, t, .06, 1); o('sine', 900, 160, t, .09, .6); } },

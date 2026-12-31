@@ -6,29 +6,43 @@
   // 文字の形を、ます目に写す。CELLS[文字] = [[列, 行], …]
   const grids = {}, cells = (n, em = 1000) => grids[n + '_' + em] ||= (c => SHAPE.map(p => { const a = []; for (let r = 0; r < n; r++) for (let q = 0; q < n; q++) if (c.isPointInPath(p, ((q + .5) / n - .5) * em, ((r + .5) / n - .5) * em)) a.push([q, r]); return a; }))(document.createElement('canvas').getContext('2d'));
 
-  /* ===== 41. 昔のゲーム ===== */
-  const LOW = 5; // 1ドットの大きさ。小さな絵に描いてから、ぼかさずに引きのばす
-  const HERO = ['...hh...', '...kk...', '.rrrrrr.', 'rrwwwwrr', 'rrwkwkrr', 'rrwwwwrr', '.rrrrrr.', 'krrrrrrk', '.rr..rr.', '.kk..kk.']; // 丸いロボット
-  function retro(x, b, k) {
-    const i = b.i, n = (i + 1) % 4, fin = b.fin, wq = W / LOW, hq = H / LOW, c = k.cache.low ||= Object.assign(document.createElement('canvas'), { width: wq, height: hq }), y = c.getContext('2d'); y.setTransform(1, 0, 0, 1, 0, 0);
-    const go = fin < 0 ? seg(b.f, [.42, .36, .3][b.lap], .9) : 0, pipe = fin < 0 ? 0 : fin, sc = (fin < 0 ? b.k + ez(go) : 12) * 96, SKY = [['#7fd6ff', '#7b4bb3', '#ff9ecb'], ['#141432', '#0b7fa0', '#35c0d8'], ['#3a0a12', '#7a7a86', '#d8d8e0']][fin > .55 ? 0 : b.lap]; const R = (a, d, w, h, col) => { y.fillStyle = col; y.fillRect(Math.round(a), Math.round(d), Math.round(w), Math.round(h)); };
-    R(0, 0, wq, hq, SKY[0]); for (let j = 0; j < 7; j++) { const X = Math.round(((j * 47 - sc * .4) % 200 + 200) % 200) - 40, Y = 22 + (j * 29) % 60; if (b.lap === 0 || fin > .55) { R(X, Y, 22, 6, '#fff'); R(X + 5, Y - 4, 11, 5, '#fff'); } else R(X, Y, 2, 2, '#fff'); }
-    for (let j = 0; j < 4; j++) { const X = ((j * 74 - sc * .7) % 296 + 296) % 296 - 70; for (let q = 0; q < 22; q++) R(X + q, 196 - q, 60 - q * 2 > 0 ? 60 - q * 2 : 0, 1, tone(SKY[2], SKY[0], .45)); }
-    const gy = 196; R(0, gy, wq, 70, SKY[1]); R(0, gy, wq, 3, SKY[2]); for (let r = 0; r < 5; r++) for (let q = -1; q < 11; q++) { const X = Math.round(q * 16 + (r % 2) * 8 - sc % 16); R(X, gy + 5 + r * 12, 15, 1, tone(SKY[1], '#ffffff', .3)); R(X, gy + 5 + r * 12, 1, 10, tone(SKY[1], '#000000', .4)); }
-    const bx = m => 72 + (m * 96) - sc; // たたくブロック
-    if (fin < 0) for (let m = b.k - 1; m <= b.k + 1; m++) { const X = bx(m), j = ((m % 4) + 4) % 4, used = m <= b.k, bump = m === b.k && b.k ? Math.sin(land(b, .25) * Math.PI) * 6 : 0; if (m < 0) continue; R(X - 9, 128 - bump, 18, 18, '#000'); R(X - 8, 129 - bump, 16, 16, used ? '#77778c' : k.K[j]); for (const [a, d] of [[-7, 130], [5, 130], [-7, 142], [5, 142]]) R(X + a, d - bump, 2, 2, '#000'); if (!used) { R(X - 1, 132, 2, 10, '#fff'); R(X - 5, 136, 10, 2, '#fff'); R(X - 3, 134, 6, 6, '#fff'); } }
-    // 出てきた文字。ドットのまま大きく
-    const lt = (j, X, Y, s, o = {}) => big(y, k, j, X, Y, s, { dx: 44, dy: 44, lw: 50, ...o }); if (fin < 0) { const p = b.k ? back(land(b, .45)) : 1, X = bx(b.k), up = into(seg(go, .3, 1)); if (go < 1) lt(i, X, mix(128, 66, p) - up * 150, 108 * Math.max(.1, p)); if (b.k && b.s < .4) for (let q = 0; q < 6; q++) R(X - 34 + q * 13, 100 - Math.sin(b.s / .4 * Math.PI) * (20 + q % 3 * 12), 4, 6, '#ffd21f'); }
-    // 走って跳ぶ主人公
-    const hero = (X, Y, leg, col, cut = 99) => HERO.forEach((row, r) => { if (r * 2.6 > cut) return; [...row].forEach((ch, q) => { if (ch === '.') return; if (leg && r > 7 && (q + leg) % 3 === 0) return; R(X + (q - 4) * 2.6, Y + (r - 10) * 2.6, 3, 3, { r: col, h: '#ffe14d', w: '#ffffff', k: '#000' }[ch]); }); });
-    const land0 = b.k ? seg(b.s, 0, .24 * root(b)) : 1; if (fin < 0) { const jp = go > .6 ? Math.sin(seg(go, .6, 1) * Math.PI / 2) : 1 - land0 > 0 ? Math.cos(land0 * Math.PI / 2) : 0; hero(72, gy - jp * 24, go > 0 && go < .6 ? 1 + Math.floor(b.t * 14) % 3 : 0, k.K[i]); }
-    else { // 転送機に入り、4つの面を通って、最初の面の空から戻る
-      const px = 72, py = gy - 34; const inn = seg(fin, .1, .24), back1 = seg(fin, .74, .96), show = 1 - seg(fin, .5, .6) * 1; if (fin < .7) { const e = out(seg(fin, 0, .1)); hero(px, gy - 34 * e - Math.sin(e * Math.PI) * 14 + inn * 30, 0, k.K[0], 26 - inn * 30); const pop = seg(fin, 0, .07); if (inn >= 0) { R(px - 16, gy - 34 * pop, 32, 40, '#000'); R(px - 15, gy - 34 * pop, 30, 40, '#5b4a8a'); R(px - 19, gy - 34 * pop, 38, 12, '#000'); R(px - 18, gy - 34 * pop + 1, 36, 10, '#35e0d8'); for (let q = 0; q < 3; q++) R(px - 9 + q * 7, gy - 33 * pop + 15, 4, 16, k.K[(q + Math.floor(b.t * 8)) % 4]); } }
-      if (fin > .2 && fin < .72) COR.forEach(([a, d], j) => { const z = back(seg(fin, .2 + j * .07, .36 + j * .07)) * (1 - seg(fin, .6, .72)); if (z > .02) lt(j, 72 + a * 35, 76 + d * 34, 58 * z); });
-      if (back1 > 0) { const e = into(seg(back1, 0, .6)); hero(72, mix(-20, gy, e), 0, k.K[0]); } if (fin > .7) { const X = 72; R(X - 9, 128, 18, 18, '#000'); R(X - 8, 129, 16, 16, '#77778c'); for (const [a, d] of [[-7, 130], [5, 130], [-7, 142], [5, 142]]) R(X + a, d, 2, 2, '#000'); const p = back(seg(fin, .8, .96)); if (p > .05) lt(0, X, mix(128, 66, p), 108 * p); if (fin > .8) { R(bx(13) - 9 + 0, 128, 18, 18, '#000'); R(bx(13) - 8, 129, 16, 16, k.K[1]); R(bx(13) - 1, 132, 2, 10, '#fff'); R(bx(13) - 5, 136, 10, 2, '#fff'); R(bx(13) - 3, 134, 6, 6, '#fff'); for (const [a, d] of [[-7, 130], [5, 130], [-7, 142], [5, 142]]) R(bx(13) + a, d, 2, 2, '#000'); } } }
-    for (let j = 0; j < 12; j++) R(12 + j * 10 + Math.floor(j / 4) * 3, 8, 7, 7, '#000'), R(13 + j * 10 + Math.floor(j / 4) * 3, 9, 5, 5, j <= (fin < 0 ? b.k : 11 * (1 - seg(fin, .5, .9))) ? k.K[j % 4] : '#ffffff40');
-    x.save(); x.imageSmoothingEnabled = false; x.drawImage(c, 0, 0, W, H); x.restore(); x.fillStyle = '#00000014'; for (let Y = 0; Y < H; Y += LOW * 2) x.fillRect(0, Y, W, LOW);
-    if (fin < 0) say(x, b, k, 1130, { d: .12 }); else { words4(x, k, seg(fin, .2, .66), 1080, { gap: 118, gone: seg(fin, .72, .84) }); last(x, b, k, 1130, .87, { d: .12 }); }
+  /* ===== 41. トランプ対決 ===== 4人が囲む卓に、上 P → 右 D → 下 C → 左 A の順で捨てる */
+  const CW = 210, CH = 294, SPOT = [[360, 318], [508, 525], [360, 732], [212, 525]], SEAT = [[360, 0], [706, 525], [360, 1046], [14, 525]], ZOOM = [1.5, 1.6, 1.7];
+  const lie = m => { const j = m % 4; return [SPOT[j][0] + (rnd(m, 1) - .5) * 30, SPOT[j][1] + (rnd(m, 2) - .5) * 30, (rnd(m, 7) - .5) * .5]; }; // m枚目が落ち着く場所とかたむき
+  const lattice = (x, X, Y, w, h, g, c, lw) => { x.save(); x.beginPath(); x.rect(X, Y, w, h); x.clip(); x.strokeStyle = c; x.lineWidth = lw; x.beginPath(); for (let q = -h; q < w + h; q += g) { x.moveTo(X + q, Y); x.lineTo(X + q + h, Y + h); x.moveTo(X + q + h, Y); x.lineTo(X + q, Y + h); } x.stroke(); x.restore(); };
+  function playing(x, k, j, X, Y, z, rot, turn = 1) { // turn：1＝表、-1＝裏、その間はめくる途中
+    if (z < .02) return; x.save(); x.translate(X, Y); x.rotate(rot); x.scale(z * Math.max(.04, Math.abs(turn)), z); box(x, -CW / 2 + 7, -CH / 2 + 12, CW, CH, 24, '#00000048', 0); box(x, -CW / 2, -CH / 2, CW, CH, 24, '#fffaf0', 8);
+    if (turn > 0) { big(x, k, j, -4, -6, 178, { dx: 34, dy: 42 }); for (const d of [0, 1]) { x.save(); if (d) x.rotate(Math.PI); glyph(x, j, -CW / 2 + 28, -CH / 2 + 30, 34, { face: k.K[j], dx: 0, dy: 0 }); x.restore(); } }
+    else { x.fillStyle = k.K[j]; x.fillRect(-CW / 2 + 18, -CH / 2 + 18, CW - 36, CH - 36); lattice(x, -CW / 2 + 18, -CH / 2 + 18, CW - 36, CH - 36, 32, '#ffffffb0', 6); }
+    x.restore();
+  }
+  function player(x, k, j, n, push) { // 手と、残りの札。どの席でも、手前から卓のまん中へ向けて描く
+    x.save(); x.translate(...SEAT[j]); x.rotate(j * Math.PI / 2); x.scale(1.55, 1.55); x.translate(0, push * 40 - 6); line(x, [[0, -90], [0, 26]], INK, 92); line(x, [[0, -90], [0, 26]], k.K[j], 74); line(x, [[-34, 14], [34, 14]], INK, 34); line(x, [[-34, 14], [34, 14]], '#fff', 20);
+    for (let q = 0; q < n; q++) { x.save(); x.translate(0, 34); x.rotate((q - (n - 1) / 2) * .38); x.translate(0, 34); playing(x, k, j, 0, 0, .36, Math.PI, -1); x.restore(); }
+    oval(x, 0, 44, 46, 30, '#fff', 8); for (const q of [-1, 0, 1]) oval(x, q * 27, 58, 13, 21, '#fff', 7, -q * .3); x.restore();
+  }
+  function cards(x, b, k) {
+    const i = b.i, n = (i + 1) % 4, fin = b.fin, end = b.k === 11, go = fin < 0 ? seg(b.f, [.46, .4, .32][b.lap], 1) : 0, p0 = land(b, .35), v = fin < 0 ? b.k + ez(go) : 12 + 4 * ez(seg(fin, .02, .5)), CX = 360, CY = 525;
+    fill(x, '#0c6b4d'); lattice(x, 0, 0, W, H, 96, '#ffffff12', 5); oval(x, CX, CY, 335, 500, '#0f805c', 0); x.lineWidth = 6; x.strokeStyle = '#ffffff38'; x.beginPath(); x.ellipse(CX, CY, 318, 482, 0, 0, TAU); x.stroke();
+    x.save(); x.translate(CX, CY); x.rotate((v - 1) * TAU / 4); x.globalAlpha = .34; poly(x, [[0, 0], [1200, -430], [1200, 430]], '#fff2a8'); x.restore(); // 番の人を照らす灯り。右へ回る
+    dot(x, CX, CY, 86, INK); dot(x, CX, CY, 77, '#ffd23f'); x.save(); x.translate(CX, CY); x.rotate((v - 1) * TAU / 4); for (const d of [0, 1]) { x.rotate(d * Math.PI); x.strokeStyle = INK; x.lineWidth = 15; x.lineCap = 'butt'; x.beginPath(); x.arc(0, 0, 44, -2.7, -.5); x.stroke(); poly(x, [[22, -26], [58, -26], [44, 8]], INK); } x.restore();
+    const deal = j => seg(fin, .74 + j * .03, .86 + j * .03), last0 = seg(fin, .88, .985);
+    for (let j = 0; j < 4; j++) { const c = fin < 0 ? 3 - (b.k >= j ? Math.floor((b.k - j) / 4) + 1 : 0) - (j === n && go > .08 && !end ? 1 : 0) : deal(j) < 1 ? 0 : 3 - (j === 0 && last0 > .08 ? 1 : 0); player(x, k, j, c, fin < 0 ? (j === n && !end ? Math.sin(seg(go, 0, .5) * Math.PI) : 0) : j === 0 ? Math.sin(seg(last0, 0, .5) * Math.PI) : 0); }
+    const toss = (m, q, z1, spins) => { const [X, Y, r] = lie(m), j = m % 4, e = q * (.55 + .45 * q); playing(x, k, j, mix(SEAT[j][0], X, e), mix(SEAT[j][1], Y, e), mix(.4, z1, e) + Math.sin(e * Math.PI) * .3, r * .3 - (1 - e) * TAU * spins, -Math.cos(seg(e, .1, .75) * Math.PI)); }; // 右へ回りながら飛び、途中で表になる
+    if (fin < 0) {
+      const thud = b.k && b.s < .3 ? Math.sin(b.s / .3 * Math.PI) * .06 * (b.lap + 1) : 0;
+      for (let m = 0; m <= b.k; m++) { const [X, Y, r] = lie(m), on = m === b.k, e = ez(go); playing(x, k, m % 4, X, Y - (on ? 0 : thud * 160), on ? mix(ZOOM[b.lap], 1, e) + Math.sin(p0 * Math.PI) * .1 : 1 + thud, on ? r * mix(.3, 1, e) : r); }
+      if (b.k) burst(x, ...SPOT[i], p0, { n: 14, r: 330 + b.lap * 50, line: 1, size: 20, c: ['#fff', '#fff2a8'], seed: b.k });
+      if (go > 0 && !end) toss(b.k + 1, go, ZOOM[Math.floor((b.k + 1) / 4)], [1, 1, 2][b.lap]);
+    } else { // 全部の札が右回りに舞い、4つの組になる。まん中で1つの山になり、右回りに配り直して、また P が捨てる
+      const e = ez(seg(fin, 0, .4)), g = ez(seg(fin, .62, .74)), left = 1 - seg(fin, .9, .95);
+      if (g < 1) for (let m = 0; m < 12; m++) { const j = m % 4, [X, Y, r] = lie(m), a = Math.atan2(Y - CY, X - CX), R = Math.hypot(X - CX, Y - CY), a1 = -Math.PI / 2 + j * TAU / 4, da = ((a1 - a + Math.PI * 3) % TAU) - Math.PI, far = j % 2 ? 214 : 292, q = seg(fin, .02 + Math.floor(m / 4) * .02, .36 + Math.floor(m / 4) * .02), w = ez(q), an = a + (da + TAU) * w + g * 1.6, rr = (mix(R, far, w) + Math.sin(q * Math.PI) * (40 + Math.floor(m / 4) * 34)) * (1 - g); playing(x, k, j, CX + Math.cos(an) * rr, CY + Math.sin(an) * rr * mix(1, 1, w), mix(1, 1.02, w) - Math.sin(q * Math.PI) * .3, r * (1 - w) + w * TAU + g * TAU, g > 0 ? Math.cos(seg(g, .2, .8) * Math.PI) : 1); }
+      else if (left > 0) for (let q = 0; q < 4; q++) playing(x, k, q, CX - q * 3, CY - q * 5, left, 0, -1);
+      for (let j = 0; j < 4; j++) { const q = deal(j); if (q > 0 && q < 1) playing(x, k, j, mix(CX, SEAT[j][0], ez(q)), mix(CY, SEAT[j][1], ez(q)), mix(1, .4, q), q * TAU, -1); }
+      if (last0 > 0) toss(0, last0, ZOOM[0], 1);
+    }
+    x.fillStyle = INK; x.fillRect(0, 1036, W, 260); x.fillStyle = '#7a3f1f'; x.fillRect(0, 1046, W, 240); x.fillStyle = '#a45a2e'; x.fillRect(0, 1046, W, 22); for (const X of [0, W - 16]) { x.fillStyle = '#7a3f1f'; x.fillRect(X, 0, 16, 1046); x.fillStyle = INK; x.fillRect(X ? X - 7 : 16, 0, 7, 1036); }
+    if (fin < 0) say(x, b, k, 1172); else { words4(x, k, seg(fin, .2, .6), 1122, { gap: 104, gone: seg(fin, .7, .82) }); last(x, b, k, 1172, .87); }
   }
 
   /* ===== 42. 落ちものパズル ===== */
@@ -182,7 +196,7 @@
   }
 
   Ideas.LIST.push(
-    /* 41 昔のゲーム：主人公がブロックをたたくたび、ドットの文字が飛び出す。3つの面を走り、転送機を通って最初の面へ。 */ { top: 1.511, draw: retro, wave: 'square', fx: (t, o, h) => { o('square', 988, 988, t, .07, .28); o('square', 1318, 1318, t + .07, .2, .28); } },
+    /* 41 トランプ対決：4人が囲む卓に、上→右→下→左の順で札を捨てる。最後は全部の札が右回りに舞い、配り直して、また P が捨てる。 */ { top: 1.687, draw: cards, wave: 'triangle', fx: (t, o, h) => { h('bandpass', 3400, 900, t, .05, 1, 1.2); o('sine', 190, 55, t, .11, .8); h('highpass', 5200, 2600, t + .02, .09, .3); } },
     /* 42 落ちものパズル：ブロックが下から積もって文字になり、そろうと消えて、次の文字が降ってくる。 */ { top: 1.464, draw: falling, wave: 'square', fx: (t, o, h) => { tick(h, t, 6, .04, 700, .6); [523, 659, 784].forEach((m, j) => o('square', m, m, t + j * .035, .07, .16)); } },
     /* 43 クレーンゲーム：落ちた文字がはずみで次の文字をはね上げ、爪がつかむ。最後は欲ばって、ざくざく落とす。 */ { top: 1.529, draw: claw, wave: 'triangle', fx: (t, o, h) => { o('square', 150, 90, t, .09, .35); h('bandpass', 2200, 1500, t, .05, .8, 4); o('triangle', 660, 1320, t + .04, .14, .4); } },
     /* 44 ウィンドウ大増殖：窓が次の窓を開き、画面が埋まって固まる。右回りの輪が1周すると、また P が立ち上がる。 */ { top: 2.031, draw: windows, wave: 'square', fx: (t, o, h) => { o('sine', 880, 880, t, .08, .5); o('sine', 1174, 1174, t + .06, .16, .4); h('highpass', 5000, 6000, t, .02, .5); } },
