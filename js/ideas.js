@@ -1,7 +1,7 @@
-/* 動画の構成 1〜10（11〜20 は ideas2.js）。どの案も P→D→C→A の循環が主役で、選んだ単語はその回の中身として出る。
+/* 動画の構成 1〜10（11〜50 は ideas2.js〜ideas5.js）。どの案も P→D→C→A の循環が主役で、選んだ単語はその回の中身として出る。
    1本8秒：1周目4秒、2周目2秒、3周目1秒、締め1秒。t=8 の絵は t=0 と同じなので、くり返すとつながる。
    Ideas.draw(x, n, t, k) は n 番目の案の時刻 t の1枚を 720×1280 の座標で描く。k は Ideas.setup(単語, 色) が返すもの。
-   名前は data/lang.js の d1〜d20 にある。動画にするのは js/movie.js。 */
+   名前は data/lang.js の d1〜d50、一覧の見出しは g1〜g5 にある。動画にするのは js/movie.js。 */
 window.Ideas = (() => {
   const W = 720, H = 1280, TAU = Math.PI * 2, LEN = 8, INK = '#0d0d12';
   const FONT = '"Dela Gothic One","Hiragino Sans",sans-serif';
@@ -500,6 +500,6 @@ window.Ideas = (() => {
     });
     x.fillStyle = INK; x.fillRect(0, 355, w, 10); x.fillRect(w + MID, 355, w, 10); x.fillRect(w - 10, 0, 10, 720); x.fillRect(w + MID, 0, 10, 720);
   }
-  const kit = { W, H, TAU, LEN, INK, FONT, SHAPE, cl, mix, seg, ez, out, into, back, boing, rnd, tone, at, fill, dot, box, glyph, word, jump, rays, burst, wipe, corners }; // ideas2.js（11〜20）でも使う
+  const kit = { W, H, TAU, LEN, INK, FONT, GLYPH, SHAPE, cl, mix, seg, ez, out, into, back, boing, rnd, tone, at, fill, dot, box, glyph, word, jump, rays, burst, wipe, corners }; // ideas2.js〜ideas5.js（11〜50）でも使う
   return { LIST, LEN, W, H, WIDE, MID, BEATS, setup, clear, draw, wide, sound, kit };
 })();

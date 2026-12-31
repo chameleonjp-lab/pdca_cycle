@@ -213,7 +213,9 @@ window.MODES = {
   "h_an": "文字が赤い枠に/重なったらタップ！/続けるほど、/ボーナスが増えます。",
   "h_bk": "「受け取る」を押すと、/ボーナスが売上に/なります。/先にタップを外すと、/なくなります。",
   "f_to": "自己ベストまで あと{0}",
-  "f_new": "自己ベスト更新！"
+  "f_new": "自己ベスト更新！",
+  "m_rs": "続きから・{0}",
+  "m_ba": "続きから始めました。最初からは「{0}」"
 },
 "en": {
   "m_au": "Grow a business with PDCA",
@@ -427,7 +429,9 @@ window.MODES = {
   "h_an": "Tap when a letter hits the red box. The longer your streak, the bigger the bonus.",
   "h_bk": "Collect turns the bonus into sales. Miss a tap first, and you lose it.",
   "f_to": "{0} short of your best",
-  "f_new": "New personal best!"
+  "f_new": "New personal best!",
+  "m_rs": "Continue · {0}",
+  "m_ba": "Picked up where you left off. To start over, tap “{0}”"
 },
 "es": {
   "m_au": "Haz crecer la empresa con PDCA",
@@ -641,7 +645,9 @@ window.MODES = {
   "h_an": "Toca cuando la letra llegue al cuadro rojo. Cuanto más larga la racha, mayor el bono.",
   "h_bk": "Cobrar convierte el bono en ventas. Si fallas antes, lo pierdes.",
   "f_to": "Te faltaron {0} para tu récord",
-  "f_new": "¡Nuevo récord personal!"
+  "f_new": "¡Nuevo récord personal!",
+  "m_rs": "Continuar · {0}",
+  "m_ba": "Sigues donde lo dejaste. Para empezar de cero, toca «{0}»"
 },
 "pt-BR": {
   "m_au": "Expandir a empresa com PDCA",
@@ -855,7 +861,9 @@ window.MODES = {
   "h_an": "Toque quando a letra chegar ao quadro vermelho. Quanto maior a sequência, maior o bônus.",
   "h_bk": "Receber transforma o bônus em vendas. Se errar antes, você o perde.",
   "f_to": "Faltaram {0} para o seu recorde",
-  "f_new": "Novo recorde pessoal!"
+  "f_new": "Novo recorde pessoal!",
+  "m_rs": "Continuar · {0}",
+  "m_ba": "Você continua de onde parou. Para começar do zero, toque em “{0}”"
 },
 "zh-CN": {
   "m_au": "用PDCA扩大事业",
@@ -1069,7 +1077,9 @@ window.MODES = {
   "h_an": "字母进入红框时点一下！/连续次数越多，/奖金越多。",
   "h_bk": "按“领取”，/奖金就会变成销售额。/在那之前点错，/奖金就没了。",
   "f_to": "距离个人最佳还差{0}",
-  "f_new": "刷新个人最佳！"
+  "f_new": "刷新个人最佳！",
+  "m_rs": "继续 · {0}",
+  "m_ba": "已从上次的进度继续。想从头开始，请点“{0}”"
 },
 "zh-TW": {
   "m_au": "用PDCA擴大事業",
@@ -1283,7 +1293,9 @@ window.MODES = {
   "h_an": "字母進入紅框時點一下！/連續次數越多，/獎金越多。",
   "h_bk": "按「領取」，/獎金就會變成銷售額。/在那之前點錯，/獎金就沒了。",
   "f_to": "距離個人最佳還差{0}",
-  "f_new": "刷新個人最佳！"
+  "f_new": "刷新個人最佳！",
+  "m_rs": "繼續 · {0}",
+  "m_ba": "已從上次的進度繼續。想從頭開始，請點「{0}」"
 },
 "fr": {
   "m_au": "Développer l’entreprise avec le PDCA",
@@ -1497,7 +1509,9 @@ window.MODES = {
   "h_an": "Touche quand la lettre arrive dans le cadre rouge. Plus la série est longue, plus le bonus grandit.",
   "h_bk": "Encaisser change le bonus en ventes. Si tu rates avant, tu le perds.",
   "f_to": "Il manquait {0} pour ton record",
-  "f_new": "Nouveau record personnel !"
+  "f_new": "Nouveau record personnel !",
+  "m_rs": "Reprendre · {0}",
+  "m_ba": "Reprise là où vous en étiez. Pour repartir de zéro, touchez « {0} »"
 },
 "de": {
   "m_au": "Mit PDCA die Firma ausbauen",
@@ -1711,7 +1725,9 @@ window.MODES = {
   "h_an": "Tippe, wenn ein Buchstabe im roten Rahmen ist. Je länger die Serie, desto größer der Bonus.",
   "h_bk": "Einlösen macht den Bonus zu Umsatz. Tippst du vorher daneben, ist er weg.",
   "f_to": "Nur {0} bis zum Rekord",
-  "f_new": "Neuer persönlicher Rekord!"
+  "f_new": "Neuer persönlicher Rekord!",
+  "m_rs": "Fortsetzen · {0}",
+  "m_ba": "Weiter wie zuvor. Von vorn: „{0}“"
 },
 "it": {
   "m_au": "Fai crescere l’azienda col PDCA",
@@ -1925,7 +1941,9 @@ window.MODES = {
   "h_an": "Tocca quando la lettera è nel riquadro rosso. Più lunga la serie, più grande il bonus.",
   "h_bk": "Incassa trasforma il bonus in vendite. Se sbagli prima, lo perdi.",
   "f_to": "Mancavano {0} al tuo record",
-  "f_new": "Nuovo record personale!"
+  "f_new": "Nuovo record personale!",
+  "m_rs": "Continua · {0}",
+  "m_ba": "Riprendi da dove eri rimasto. Per ricominciare, tocca «{0}»"
 },
 "ko": {
   "m_au": "PDCA로 사업 확장",
@@ -2139,7 +2157,9 @@ window.MODES = {
   "h_an": "글자가 빨간 칸에 겹치면 탭하세요. 이어 갈수록 보너스가 커져요.",
   "h_bk": "받기를 누르면 보너스가 매출이 돼요. 그 전에 탭을 놓치면 사라져요.",
   "f_to": "최고 기록까지 {0} 남았어요",
-  "f_new": "최고 기록 경신!"
+  "f_new": "최고 기록 경신!",
+  "m_rs": "이어하기 · {0}",
+  "m_ba": "이어서 시작했습니다. 처음부터 하려면 ‘{0}’을 누르세요"
 },
 "ru": {
   "m_au": "Развивать бизнес с PDCA",
@@ -2353,7 +2373,9 @@ window.MODES = {
   "h_an": "Нажимай, когда буква в красной рамке. Чем длиннее серия, тем больше бонус.",
   "h_bk": "«Забрать» превращает бонус в продажи. Промахнёшься раньше — он пропадёт.",
   "f_to": "До рекорда не хватило {0}",
-  "f_new": "Новый личный рекорд!"
+  "f_new": "Новый личный рекорд!",
+  "m_rs": "Продолжить · {0}",
+  "m_ba": "Продолжаем с того же места. Чтобы начать заново, нажмите «{0}»"
 },
 "id": {
   "m_au": "Kembangkan bisnis dengan PDCA",
@@ -2567,7 +2589,9 @@ window.MODES = {
   "h_an": "Ketuk saat huruf masuk kotak merah. Makin panjang beruntunnya, makin besar bonusnya.",
   "h_bk": "Ambil mengubah bonus menjadi penjualan. Jika meleset lebih dulu, bonusnya hilang.",
   "f_to": "Kurang {0} dari rekormu",
-  "f_new": "Rekor pribadi baru!"
+  "f_new": "Rekor pribadi baru!",
+  "m_rs": "Lanjutkan · {0}",
+  "m_ba": "Dilanjutkan dari posisi terakhir. Untuk mulai dari awal, ketuk “{0}”"
 },
 "tr": {
   "m_au": "PDCA ile işi büyüt",
@@ -2781,7 +2805,9 @@ window.MODES = {
   "h_an": "Harf kırmızı kutuya girince dokun. Seri uzadıkça bonus büyür.",
   "h_bk": "Topla, bonusu satışa çevirir. Önce ıskalarsan bonus gider.",
   "f_to": "Rekoruna {0} kaldı",
-  "f_new": "Yeni kişisel rekor!"
+  "f_new": "Yeni kişisel rekor!",
+  "m_rs": "Devam et · {0}",
+  "m_ba": "Kaldığın yerden devam ediyor. Baştan başlamak için “{0}” düğmesine dokun"
 },
 "vi": {
   "m_au": "Mở rộng kinh doanh với PDCA",
@@ -2995,7 +3021,9 @@ window.MODES = {
   "h_an": "Chạm khi chữ vào khung đỏ. Càng giữ chuỗi lâu, thưởng càng lớn.",
   "h_bk": "Nhận sẽ đổi thưởng thành doanh thu. Nếu chạm lệch trước đó, thưởng sẽ mất.",
   "f_to": "Còn thiếu {0} để bằng kỷ lục",
-  "f_new": "Kỷ lục cá nhân mới!"
+  "f_new": "Kỷ lục cá nhân mới!",
+  "m_rs": "Chơi tiếp · {0}",
+  "m_ba": "Tiếp tục từ chỗ đã dừng. Muốn chơi lại từ đầu, chạm “{0}”"
 },
 "th": {
   "m_au": "ขยายธุรกิจด้วย PDCA",
@@ -3209,6 +3237,8 @@ window.MODES = {
   "h_an": "แตะเมื่อตัวอักษรเข้ากรอบแดง ยิ่งต่อเนื่อง โบนัสยิ่งมาก",
   "h_bk": "กดรับแล้วโบนัสจะเป็นยอดขาย ถ้าแตะพลาดก่อน โบนัสจะหายไป",
   "f_to": "อีก {0} จะถึงสถิติของคุณ",
-  "f_new": "ทำลายสถิติตัวเอง!"
+  "f_new": "ทำลายสถิติตัวเอง!",
+  "m_rs": "เล่นต่อ · {0}",
+  "m_ba": "เล่นต่อจากเดิมแล้ว หากต้องการเริ่มใหม่ ให้แตะ “{0}”"
 }
 };
