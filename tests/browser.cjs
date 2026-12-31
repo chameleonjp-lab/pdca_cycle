@@ -109,7 +109,74 @@ async function qualityChecks() {
   assert.deepEqual(p.errors,[]);await p.close();
   console.log('quality settings, reload, invalid values and both preview orientations OK');
 }
+async function gestureChecks() {
+  const p=await page({silent:true});
+  await ready(p,'2d');
+  const cdp=await p.context().newCDPSession(p);
+  const touch=(type,points=[],timestamp)=>cdp.send('Input.dispatchTouchEvent',{
+    type,timestamp,touchPoints:points.map(([x,y],i)=>({x,y,id:i+1}))
+  });
+  // 判定は離す直前の110msを使う。描画待ちの時間を指を止めた時間に混ぜない。
+  const stroke=async steps=>{
+    const start=Date.now()/1000;
+    for (const [i,[type,...points]] of steps.entries()) await touch(type,points,start+i*.025);
+  };
+  const swipe=(from,to)=>stroke([
+    ['touchStart',from],['touchMove',[(from[0]+to[0])/2,(from[1]+to[1])/2]],
+    ['touchMove',to],['touchEnd']
+  ]);
+  const viewport=()=>p.evaluate(()=>[location.href,history.length,visualViewport.scale,scrollX,scrollY]);
+  const initial=await viewport();
+  assert.deepEqual(await p.evaluate(()=>{
+    window.starts=[];
+    addEventListener('touchstart',e=>starts.push(e.defaultPrevented),{passive:true});
+    const css=el=>getComputedStyle(el);
+    return [css(document.documentElement).overscrollBehavior,css(stage).touchAction,
+      css(stage.querySelector('canvas')).touchAction,css(stage).userSelect,css(items).touchAction];
+  }),['none','none','none','none','pan-y']);
+  // 一覧の縦スクロール・色のつまみ・端に近いボタンは通常のタッチで操作できる。
+  await p.tap('#toShop');
+  const list=await p.locator('#items').boundingBox();
+  await swipe([140,list.y+list.height-35],[140,list.y+45]);
+  await p.waitForFunction(()=>items.scrollTop>0);
+  await p.tap('#shopHome');
+  await p.tap('#toMovie');await p.tap('#nx');
+  const slider=p.locator('#t-0');
+  await slider.scrollIntoViewIfNeeded();
+  const r=await slider.boundingBox(),y=r.y+r.height/2;
+  await swipe([r.x+14,y],[r.x+r.width-14,y]);
+  assert(Number(await slider.inputValue())>280);
+  await p.tap('#mvHome');
+  await p.tap('#go');
+  const slots=()=>p.locator('#slots li').evaluateAll(nodes=>nodes.map(n=>n.className));
+  const empty=['next','','',''];
+  assert.deepEqual(await p.evaluate(()=>{
+    starts.length=0;
+    return ['contextmenu','selectstart','dragstart','dblclick','gesturestart','gesturechange'].filter(type=>
+      stage.querySelector('canvas').dispatchEvent(new Event(type,{bubbles:true,cancelable:true})));
+  }),[]);
+  await p.touchscreen.tap(190,260);await p.touchscreen.tap(190,260);
+  await touch('touchStart',[[190,260]]);await p.waitForTimeout(750);await touch('touchEnd');
+  await swipe([1,260],[330,260]);
+  await swipe([195,90],[195,500]);
+  await stroke([
+    ['touchStart',[318,240]],['touchStart',[318,240],[110,310]],
+    ['touchMove',[240,240],[175,310]],['touchMove',[60,240],[320,310]],['touchEnd']
+  ]);
+  await stroke([['touchStart',[360,260]],['touchMove',[120,260]],['touchCancel']]);
+  assert.deepEqual(await slots(),empty);
+  // 右端から左へ1回だけ流せる。ブラウザの履歴・拡大率・スクロールは変わらない。
+  await swipe([389,260],[24,260]);
+  assert.equal((await slots())[1],'next');
+  assert.deepEqual(await p.evaluate(()=>starts),Array(9).fill(true));
+  assert.deepEqual(await viewport(),initial);
+  await p.touchscreen.tap(18,32);
+  assert(await p.isVisible('#go'));
+  assert.deepEqual(p.errors,[]);await p.close();
+  console.log('edge swipes, double tap, hold, pinch, cancellation, scroll, slider and tap OK');
+}
 async function checks() {
+  await gestureChecks();
   await qualityChecks();
   let p=await page({reject:'js/movie.js',silent:true});
   await p.locator('#reload').waitFor();

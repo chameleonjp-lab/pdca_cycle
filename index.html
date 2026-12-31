@@ -8,10 +8,10 @@
 <link rel="canonical" href="https://chameleonjp.com/pdca_cycle/">
 <style>
 /* 読み込み画面は外部のフォント・CSSが届く前から表示する */
-html{background:#0b0b0b}
-body.booting{margin:0;overflow:hidden}
+html{background:#0b0b0b;overflow:hidden;overscroll-behavior:none}
+body.booting{margin:0;overflow:hidden;touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .booting > :not(#boot):not(noscript){visibility:hidden;pointer-events:none}
-#boot{position:fixed;inset:0;display:grid;place-items:center;background:#0b0b0b;color:white;z-index:20;font:600 15px/1.5 system-ui,sans-serif;text-align:center;overflow:auto;touch-action:pan-y}
+#boot{position:fixed;inset:0;display:grid;place-items:center;background:#0b0b0b;color:white;z-index:20;font:600 15px/1.5 system-ui,sans-serif;text-align:center;overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
 #bootPanel{width:min(74vw,310px);padding:16px 0}
 #boot strong{font:900 clamp(28px,8vw,40px)/1 Arial,sans-serif;letter-spacing:.12em;padding-left:.12em}
 #percent{font:900 clamp(48px,10vh,84px)/1 Arial,sans-serif;letter-spacing:-.045em;margin:16px 0;font-variant-numeric:tabular-nums}
@@ -129,6 +129,24 @@ noscript{color:white;position:fixed;top:0;z-index:30}
 </section>
 <noscript>JavaScriptを有効にしてください。Please enable JavaScript.</noscript>
 <script>
+// 読み込み中も含めて、ページ側で止められる標準操作を抑える。履歴は変更しない。
+(() => {
+  const options = {capture:true, passive:false};
+  const prevent = e => { if (e.cancelable) e.preventDefault(); };
+  for (const type of ['contextmenu','selectstart','dragstart','dblclick','gesturestart','gesturechange']) {
+    addEventListener(type, prevent, options);
+  }
+  // Safariの端スワイプは動き出す前に止める。プレイ領域の入力はPointer Eventsで処理する。
+  addEventListener('touchstart', e => {
+    if (e.touches.length > 1) return prevent(e);
+    const touch = e.touches[0];
+    if (!touch || e.target.closest('button,a,select,input,label,video')) return;
+    const edge = touch.clientX <= 24 || touch.clientX >= innerWidth - 24;
+    if (edge || e.target.closest('#stage,header,footer,#box')) prevent(e);
+  }, options);
+})();
+</script>
+<script>
 (() => {
   const get = id => document.getElementById(id);
   const screen = get('boot'), phase = get('phase'), retry = get('reload');
@@ -184,7 +202,7 @@ noscript{color:white;position:fixed;top:0;z-index:30}
   function load(path) {
     return new Promise((ok, reject) => {
       const css = path.endsWith('.css'), el = document.createElement(css ? 'link' : 'script');
-      const url = path + '?v=5';
+      const url = path + '?v=6';
       if (css) { el.rel = 'stylesheet'; el.href = url; }
       else { el.async = false; el.src = url; }
       el.onload = () => { progress(60 * ++count / files.length); ok(); };
