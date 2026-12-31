@@ -44,6 +44,7 @@ noscript{color:white;position:fixed;top:0;z-index:30}
   <button id="hp" type="button" data-a="h_btn" aria-label="画面の説明">？</button>
   <div id="hold" role="alertdialog" aria-labelledby="hm" hidden><p id="hm"></p><button id="hb" data-t="hold">続ける</button></div>
   <button id="sz" type="button" aria-pressed="false"><i aria-hidden="true"></i><span id="szt">小さく</span></button>
+  <canvas id="km" aria-hidden="true" hidden></canvas>
   <div id="tl"><button id="ff" aria-pressed="false" disabled data-t="ff">早送り</button><button id="sk" disabled data-t="sk">スキップ</button></div>
 </main>
 <footer>
@@ -56,9 +57,10 @@ noscript{color:white;position:fixed;top:0;z-index:30}
   <div id="ah"><p><b id="an"></b><span data-t="c_as">会社の資産</span></p><p><span id="ag"></span><strong><i id="ac">0</i><small id="au1">万円</small></strong></p><u><s id="ab"></s></u></div>
   <dl id="as"><div><dt data-t="cyc2">サイクル</dt><dd id="a1">0回</dd></div><div><dt data-t="a_lap">1周の売上</dt><dd id="a2">0</dd></div><div><dt data-t="a_ev">5秒ごとに自動で</dt><dd id="a3">−</dd></div></dl>
   <div id="ae"><p id="aw"></p><u><s id="ax"></s></u></div>
-  <div id="aj"><p><b id="ah1"></b><span id="ay" hidden></span></p><p id="ai"></p><u><s id="az"></s></u><div id="ak"><p id="am" role="status"></p><div id="ao" role="group" aria-labelledby="ah1"></div></div></div>
+  <div id="aj"><p><b id="ah1"></b><span id="ay" hidden></span></p><p id="ai"></p><u><s id="az"></s></u><p id="am" role="status"></p><div id="ak"><div id="fu"><button id="tapB" type="button" data-a="f_h"><canvas id="tapC" aria-hidden="true"></canvas></button><button id="bk" type="button" disabled><b data-t="f_t">受け取る</b><small></small></button></div><div id="ao" role="group" aria-labelledby="ah1"></div></div></div>
   <div id="ap"></div>
   <button id="av"><b></b><small></small></button>
+  <div id="perk" role="dialog" aria-labelledby="pt" hidden><h2 id="pt" data-t="f_c">強みを1つ選ぼう</h2><p data-t="f_c2">選ばなかった2つは消える</p><div id="pc"></div><p id="po"></p></div>
 </section>
 <section id="menu">
   <div id="gos"><button id="go" data-t="m_pl">PDCAを回す</button><button id="toAuto" data-t="m_au">PDCAで事業拡大</button></div>
@@ -122,7 +124,7 @@ noscript{color:white;position:fixed;top:0;z-index:30}
   <div id="sheet">
     <div class="sum"><div><h2 id="rh" data-t="cyc">PDCAサイクル</h2>
     <span class="c"><span id="rc">0</span><small id="ru">回</small></span></div>
-    <div><h2 data-t="sale">売上</h2><span class="c m"><span id="rs">0</span><small id="rm2">万円</small></span></div><p id="rd" hidden></p><p id="rx" hidden></p><p id="rb"></p></div>
+    <div><h2 data-t="sale">売上</h2><span class="c m"><span id="rs">0</span><small id="rm2">万円</small></span></div><p id="rd" hidden></p><p id="rx" hidden></p><p id="rb"></p><div id="bs"><p id="bt"></p><u><s></s></u></div></div>
     <dl id="rl"></dl>
     <p id="cm"></p>
     <div class="bt"><button id="retry" data-t="retry">もう一度流す</button><button id="toHome" data-t="tohome">ホームへ</button>
@@ -254,12 +256,12 @@ noscript{color:white;position:fixed;top:0;z-index:30}
   // ファイルは並行で取得。依存するスクリプトは一覧の順に実行する。
   const files = ['css/style.css', 'data/lang.js', 'data/modes.js', 'js/core.js', 'js/actor.js', 'data/voice.js',
     'js/tune.js', 'js/gripe.js', 'js/comment.js', 'js/i18n.js', 'js/gif.js', 'js/movie.js', 'js/ideas.js', 'js/ideas2.js',
-    'data/words.js', 'data/lines.js', 'vendor/three.min.js', 'js/flat.js', 'js/story.js', 'js/guide.js', 'js/auto.js', 'js/main.js'];
+    'data/words.js', 'data/lines.js', 'vendor/three.min.js', 'js/flat.js', 'js/story.js', 'js/guide.js', 'js/koma.js', 'js/auto.js', 'js/main.js'];
   let count = 0;
   function load(path) {
     return new Promise((ok, reject) => {
       const css = path.endsWith('.css'), el = document.createElement(css ? 'link' : 'script');
-      const url = path + '?v=10';
+      const url = path + '?v=11';
       if (css) { el.rel = 'stylesheet'; el.href = url; }
       else { el.async = false; el.src = url; }
       el.onload = () => { progress(60 * ++count / files.length); ok(); };

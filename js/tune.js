@@ -94,6 +94,10 @@ const Tune = (() => {
         bell(.046, f, .105, .24); break;
       }
       case 'pass': hit(0, 440, .055, .17, 880, 'sine', .045); break;
+      case 'beat': case 'just': { // 続けるほど、音が高くなる
+        const f = 392 * 2 ** (([0,2,4,7,9][index % 5] + 12 * Math.floor(index / 5)) / 12);
+        bell(0, f, .13, .22); if (kind === 'just') bell(.05, f * 1.5, .12, .3); break;
+      }
       case 'stop': hit(0, 186, .086, .15, 114); break;
       case 'hit': case 'break': case 'stamp': {
         const heavy = kind !== 'hit';

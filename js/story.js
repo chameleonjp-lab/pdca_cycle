@@ -8,7 +8,7 @@ const Story = (() => {
 
   /* ----- 絵の部品：下の中央が足もと ----- */
   function rays(cx, cy, t, a, b) { x.fillStyle = a; x.fillRect(0, 0, W, H); x.fillStyle = b; const r = W + H, w = calm ? 0 : -t * .1; for (let i = 0; i < 16; i++) { const q = w + i / 16 * TAU; x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + Math.cos(q) * r, cy + Math.sin(q) * r); x.lineTo(cx + Math.cos(q + TAU / 32) * r, cy + Math.sin(q + TAU / 32) * r); x.fill(); } }
-  const size = (k = 1) => Math.min(H / 390, 1.9) * k, talking = t => t > page.wait && t < page.wait + (page.say && io.seconds(page.say) || page.text.length * .055) - .15;
+  const size = (k = 1) => Math.min(H / 390, 1.9) * k, talking = t => t > page.wait && t < page.wait + (page.say && io.seconds(page.say) || page.text.length * .046) - .15;
   function man(t, o = {}, X = W / 2, s = size(), y = H + 10) { put(X, y, s, s, 0, () => person(page.who, t, { boss: page.who === '¥', talk: talking(t), look: [0, 0], ...o })); }
   function confetti(t, n) { for (let i = 0; i < n; i++) put(rnd(i) * W, (rnd(i, 7) * H + t * (150 + rnd(i, 3) * 190)) % (H + 60) - 30, 1, Math.cos(t * (3 + rnd(i, 1) * 4) + i), i + t, () => { x.fillStyle = i % 3 ? W0 : i % 2 ? R : '#8f8f94'; x.fillRect(-9, -13, 18, 26); }); }
   const disc = (X, Y, r, fn) => { x.beginPath(); x.arc(X, Y, r, 0, TAU); x.fillStyle = W0; x.fill(); x.lineWidth = 7; x.strokeStyle = K; x.stroke(); x.save(); x.translate(X, Y); x.scale(r / 90, r / 90); x.lineJoin = x.lineCap = 'round'; x.lineWidth = 8; x.strokeStyle = K; fn(); x.restore(); };
@@ -62,8 +62,8 @@ const Story = (() => {
     go(t) { rays(W / 2, H * .5, now, R, R2); confetti(now, 40); man(t, { fist: out(seg(t, .1, .3)), look: [0, 0] }); },
     sad(t) { rays(W / 2, H * .5, now, K, '#151518'); const q = ez(seg(t, 1.4, 4)); man(t, { bow: .28 * seg(t, .1, .7), look: [0, 1] }, W / 2 + q * W * .22, size(mix(1, .55, q)), H + 10 - q * H * .1); },
     hi(t) { rays(W / 2, H * .5, now, K, G); emblem(page.who, now); const i = out(seg(t, 0, .45)); man(t, { bow: Math.sin(seg(t, .55, 1.2) * Math.PI) * .34, wave: seg(t, 1.2, 1.4) * (1 - seg(t, 2.8, 3.1)) }, W / 2 + (1 - i) * W * .1); },
-    thanks(t) { // 前の事業の責任者が、回り続けるPDCAの下で何度も頭を下げる
-      rays(W / 2, H * .5, now, R, R2); confetti(now, 46); const n = Math.min(92, H * .12); ring(W / 2, H * .24, 235, H * .11, calm ? .1 : now * .3, 0, n, [0, 0]); man(t, { bow: Math.sin(cl(seg(t, .3, 1)) * Math.PI) * .4 + Math.sin(seg(t, 1.3, 2) * Math.PI) * .4, tie: W0, look: [0, 0] }, W / 2, size(.76));
+    thanks(t) { // 前の事業の責任者が、回り続けるPDCAの下で何度も頭を下げる。輪は、動きを減らす設定でも回す
+      rays(W / 2, H * .5, now, R, R2); confetti(now, 46); const n = Math.min(92, H * .12); ring(W / 2, H * .24, 235, H * .11, now * .3, 0, n, [0, 0]); man(t, { bow: Math.sin(cl(seg(t, .3, 1)) * Math.PI) * .4 + Math.sin(seg(t, 1.3, 2) * Math.PI) * .4, tie: W0, look: [0, 0] }, W / 2, size(.76));
     },
     send(t) { // 手を振る責任者と4文字が、だんだん遠ざかる
       const q = ez(seg(t, .5, 4.2)), hy = H * .56, s = mix(1, .4, q), y = mix(H + 10, hy + H * .12, q); x.fillStyle = '#17171b'; x.fillRect(0, 0, W, H); x.beginPath(); x.arc(W / 2, hy, Math.min(W * .4, H * .42), 0, TAU); x.fillStyle = R; x.fill();
