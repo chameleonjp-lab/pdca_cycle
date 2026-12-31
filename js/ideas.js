@@ -39,8 +39,12 @@ window.Ideas = (() => {
   let EDGE = [], SIDE = []; // draw のたびに k のものへ入れかえる
   function setup(text, picks = []) {
     const P = SAMPLE.map((_, i) => picks[i] || {}), K = P.map((p, i) => p.word ? tame(p.word) : p.shade && vivid(p.shade) ? p.shade : SAMPLE[i]);
-    // 同じ色が並ぶと次の文字が見分けられないので、明るさをずらす
-    for (let i = 1; i < 4; i++) for (let n = 0; n < 4 && K.slice(0, i).some(c => far(c, K[i]) < .13); n++) K[i] = tame(tone(K[i], light(K[i]) > .55 ? '#000000' : '#ffffff', .2 + n * .06));
+    // 同じ色が並ぶと次の文字が見分けられないので、明るさをずらす。元の色に近い順に試し、前の文字のどれからも離れたものを使う
+    const gap = (i, c) => Math.min(...K.slice(0, i).map(o => far(o, c)));
+    for (let i = 1; i < 4; i++) if (gap(i, K[i]) < .13) {
+      const tries = Array.from({ length: 16 }, (_, j) => .16 + j * .04).flatMap(p => [tone(K[i], '#000000', p), tone(K[i], '#ffffff', p)]).filter(c => light(c) >= .2 && light(c) <= .9);
+      K[i] = tries.find(c => gap(i, c) >= .13) || tries.sort((a, b) => gap(i, b) - gap(i, a))[0];
+    }
     sizes.clear(); // 書体が届く前に測った幅を使い続けない
     return { T: text, K, edge: P.map(p => p.edge), side: P.map(p => p.side), cache: {} };
   }
@@ -184,15 +188,18 @@ window.Ideas = (() => {
       const w = k.T[i], m = span(x, w)[w.length] * 1.5 + 60, dir = r % 2 ? 1 : -1, o = ((dir * b.t / 8 * (2 + r % 3) * m + r * 90) % m + m) % m; x.save(); x.font = `400 150px ${FONT}`; x.textAlign = 'left'; x.fillStyle = tone(base, k.K[i], .2); for (let X = o - m; X < W; X += m) x.fillText(w, X, 130 + r * 146); x.restore();
     }
     const cy = 540, put = (c, X, Y, s, sx = 1, sy = 1) => { x.imageSmoothingQuality = 'high'; x.drawImage(c, X - s * sx / 2, Y - s * sy / 2, s * sx, s * sy); };
+    // 側面の色を選んだときだけ、同じ形をその色で塗って右下へ重ね、厚みにする
+    const thick = (c, X, Y, s, col, sx = 1, sy = 1) => { if (!col) return; const o = k.cache.thick ||= document.createElement('canvas'); o.width = o.height = c.width; const y = o.getContext('2d'); y.drawImage(c, 0, 0); y.globalCompositeOperation = 'source-in'; y.fillStyle = col; y.fillRect(0, 0, o.width, o.width); for (let j = 8; j > 0; j--) put(o, X + s * .007 * j, Y + s * .008 * j, s, sx, sy); };
+    const solid = (c, X, Y, s, col, sx, sy) => { thick(c, X, Y, s, col, sx, sy); put(c, X, Y, s, sx, sy); };
     if (b.fin < 0) {
       const st = b.k ? boing(seg(b.s, 0, .55 * Math.sqrt(b.len))) : 1, sq = 1 + .16 * (1 - st), mid = Math.sin(p * Math.PI); burst(x, 360, cy, b.k ? seg(b.s, 0, .5) : 1, { n: 18, r: 430, size: 30, c: [k.K[i], '#fff', k.K[i]], seed: b.k });
       x.fillStyle = '#00000055'; x.beginPath(); x.ellipse(360, 900, 210 - mid * 60, 24, 0, 0, TAU); x.fill();
-      put(mold(k, N, 0, F, i, n, p, .85 * mid, tone(k.K[i], k.K[n], p), b.t * 9), 360, cy - mid * 50, 800, sq * (1 - mid * .08), (2 - sq) * (1 + mid * .08));
+      solid(mold(k, N, 0, F, i, n, p, .85 * mid, tone(k.K[i], k.K[n], p), b.t * 9), 360, cy - mid * 50, 800, SIDE[i] || SIDE[n] ? tone(SIDE[i] || INK, SIDE[n] || INK, p) : '', sq * (1 - mid * .08), (2 - sq) * (1 + mid * .08));
       word(x, k.T[i], 360, 1050, 640, 180, { d: .09, move: jump(b.s, b.len), side: tone(k.K[i], INK, .35) });
     } else { // 4つに分かれて1周し、また1つに戻って P になる
       const f = b.fin, sp = ez(seg(f, .1, .34)) * (1 - ez(seg(f, .7, .92))), a = -Math.PI / 2 - ez(seg(f, .08, .94)) * TAU;
-      if (sp < .02) { const r = f < .5 ? ez(seg(f, 0, .1)) : 1 - ez(seg(f, .92, 1)); put(mold(k, N, 0, F, 0, 0, 0, r, k.K[0], b.t * 9), 360, cy, 800); }
-      else { const M = N >> 1, G = k.cache['f' + M] || (k.cache['f' + M] = [0, 1, 2, 3].map(j => field(j, M))); [3, 2, 1, 0].forEach(j => { const A = a + j * TAU / 4; put(mold(k, M, j, G, j, j, 0, 1 - cl(sp * 1.6), tone(k.K[0], k.K[j], sp * 2), b.t * 9 + j), 360 + Math.cos(A) * 215 * sp, cy + Math.sin(A) * 265 * sp, mix(800, 430, sp)); }); }
+      if (sp < .02) { const r = f < .5 ? ez(seg(f, 0, .1)) : 1 - ez(seg(f, .92, 1)); solid(mold(k, N, 0, F, 0, 0, 0, r, k.K[0], b.t * 9), 360, cy, 800, SIDE[0]); }
+      else { const M = N >> 1, G = k.cache['f' + M] || (k.cache['f' + M] = [0, 1, 2, 3].map(j => field(j, M))); [3, 2, 1, 0].forEach(j => { const A = a + j * TAU / 4; solid(mold(k, M, j, G, j, j, 0, 1 - cl(sp * 1.6), tone(k.K[0], k.K[j], sp * 2), b.t * 9 + j), 360 + Math.cos(A) * 215 * sp, cy + Math.sin(A) * 265 * sp, mix(800, 430, sp), SIDE[j]); }); }
       k.T.forEach((w, j) => { const q = seg(f, .16 + j * .1, .34 + j * .1), z = seg(f, .82, .96); if (q > 0 && z < 1) word(x, w, 192 + (j === 1 || j === 2 ? 336 : 0), 1040 + (j > 1 ? 116 : 0), 320, 92, { z: back(q) * (1 - z), face: k.K[j], d: .08 }); });
     }
   }
@@ -208,7 +215,7 @@ window.Ideas = (() => {
       x.lineWidth = 14; x.strokeStyle = INK; x.fillStyle = k.K[i]; x.stroke(cog); x.fill(cog);
       if (!tiny) { for (let j = 0; j < 8; j++) { const a = j / 8 * TAU; dot(x, Math.cos(a) * 243, Math.sin(a) * 243, 11, INK); } x.lineWidth = 6; x.strokeStyle = '#ffffff66'; x.beginPath(); x.arc(0, 0, 262, 0, TAU); x.stroke(); }
       x.restore(); dot(x, 0, 0, 222, INK); dot(x, 0, 0, 212, tone('#ffffff', k.K[i], .1 + hit * .5));
-      const s = 300 * (1 + .16 * hit); glyph(x, i, 0, -48, s, { face: INK, lw: EDGE[i] ? 30 : 10 });
+      const s = 300 * (1 + .16 * hit); glyph(x, i, 0, -48, s, { face: INK, lw: EDGE[i] ? 30 : 10, dx: SIDE[i] ? 44 : 0, dy: SIDE[i] ? 52 : 0 });
       if (tiny) { x.restore(); return; }
       if (i === 0) { x.save(); x.translate(0, -48); x.scale(s / 1000, s / 1000); x.fillStyle = '#20202b'; x.fill(HOLE[0]); x.restore(); }
       if (i === 0 && deep) { const q = s / 1000, h = GLYPH[0].hole, hx = (h[0] + h[2]) / 2 * q, hy = -48 + (h[1] + h[3]) / 2 * q; x.save(); x.translate(hx, hy); x.scale(NEST * .8, NEST * .8); machine(x, k, turn, -1, 0, 1, 0, 1); x.restore(); }

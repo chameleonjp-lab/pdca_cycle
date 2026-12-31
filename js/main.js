@@ -974,9 +974,11 @@ function startGame() {
   function pausing() { $('dp').hidden = !design || busy || !!film; $('dp').setAttribute('aria-pressed', still); $('dp').setAttribute('aria-label', msg(still ? 'dplay' : 'dstop')); }
   function freeze(on) { const t = performance.now(); if (on === still) return; if (on) demoAt = t; else demoFrom += t - demoAt; still = on; pausing(); kick(); }
   function pickPlan(n) {
-    if (busy || film) return; const all = Ideas.LIST.length + 1; design = (n + all) % all; try { localStorage.setItem('pdca-design', design); } catch (e) {}
-    $('ds').value = design; freeze(false); demoFrom = performance.now(); if (!turned) facing(design ? 'tall' : 'wide'); stand();
+    if (film || $('dz').hidden) return; const all = Ideas.LIST.length + 1; design = (n + all) % all; try { localStorage.setItem('pdca-design', design); } catch (e) {}
+    $('ds').value = design; begin(); if (!turned) facing(design ? 'tall' : 'wide'); stand();
   }
+  // 見本を頭から流す。止めてあるときは止めたまま、文字が読める場面を見せる
+  function begin() { const t = performance.now(); if (still) demoAt = t; demoFrom = still ? t - 600 : t; }
   function facing(v) { shape = v; for (const b of $('shape').children) b.setAttribute('aria-pressed', b.id === 's-' + v); }
   $('ds').onchange = e => pickPlan(+e.target.value); $('dl').onclick = () => pickPlan(design - 1); $('dr').onclick = () => pickPlan(design + 1); $('dp').onclick = () => freeze(!still);
   document.addEventListener('visibilitychange', () => { kick(); });
@@ -993,7 +995,7 @@ function startGame() {
     $('mk').textContent = msg(gif ? 'gifMake' : 'movie');
     if (!gif && (!Snd.supported || !Movie.kind(outputQuality()))) { $('mk').disabled = true; return say(msg('m1')); }
     $('mk').disabled = busy;
-    say(text || gif ? msg('gifHint') : msg('m3', design ? Ideas.LEN : 11));
+    say(text || (gif ? msg('gifHint') : msg('m3', design ? Ideas.LEN : 11)));
   }
   function deadline(task, ms) {
     let timeout;
@@ -1091,7 +1093,7 @@ function startGame() {
   const go = n => { step = n; $('mv').dataset.step = n; $('mvBack').textContent = msg(n === 2 ? 'pickw' : 'pickc'); if (n === 2) { tset(); $('tp').scrollTop = 0; } };
   $('nx').onclick = () => go(2); $('nx2').onclick = () => go(3);
   $('mvBack').onclick = () => { if (step === 3) { purge(); stand(); } go(step - 1); };
-  $('toMovie').onclick = () => { filming = true; still = false; demoFrom = performance.now(); if (!turned) facing(design ? 'tall' : 'wide'); Snd.tidy(); plans(); choose4(); learn(); go(1); $('mv').hidden = false; stand(); document.fonts?.load(`400 90px "Dela Gothic One"`, 'PlanDoCheckActionPDCA').then(() => { if (filming && !busy && !film) stand(); }, () => {}); };
+  $('toMovie').onclick = () => { filming = true; begin(); if (!turned) facing(design ? 'tall' : 'wide'); Snd.tidy(); plans(); choose4(); learn(); go(1); $('mv').hidden = false; stand(); document.fonts?.load(`400 90px "Dela Gothic One"`, 'PlanDoCheckActionPDCA').then(() => { if (filming && !busy && !film) stand(); }, () => {}); };
   $('mvHome').onclick = () => { purge(); filming = false; $('mv').hidden = true; Snd.room('home'); };
   $('shape').onclick = e => { const b = e.target.closest('button'); if (!b) return; turned = true; facing(b.id.slice(2)); stand(); };
   $('mk').onclick = make; $('sv2').onclick = keep; $('rm').onclick = () => { purge(); stand(); };

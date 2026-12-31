@@ -62,7 +62,7 @@
   function slab(x, i, X, Y, r, k, { rot = 0, thick = SLAB, sx = 1 } = {}) {
     x.save(); x.translate(X, Y); x.scale(sx, 1); const m = Math.ceil(thick * r / CR / 5);
     for (let j = m; j >= 0; j--) dot(x, DIR[0] * j * 5, DIR[1] * j * 5, r + 7, INK); for (let j = m; j > 0; j--) dot(x, DIR[0] * j * 5, DIR[1] * j * 5, r, j % 3 ? '#fff' : k.K[i]);
-    x.rotate(rot); dot(x, 0, 0, r, '#fff7ea'); dot(x, 0, 0, r * .9, k.K[i]); x.strokeStyle = '#ffffff66'; x.lineWidth = r * .05; x.beginPath(); x.arc(0, 0, r * .82, 0, TAU); x.stroke(); glyph(x, i, 0, 0, r * 1.22, { face: '#fffdf7', lw: 26, line: tone(k.K[i], INK, .55) });
+    x.rotate(rot); dot(x, 0, 0, r, '#fff7ea'); dot(x, 0, 0, r * .9, k.K[i]); x.strokeStyle = '#ffffff66'; x.lineWidth = r * .05; x.beginPath(); x.arc(0, 0, r * .82, 0, TAU); x.stroke(); glyph(x, i, 0, 0, r * 1.22, { face: '#fffdf7', lw: k.edge[i] ? 50 : 26, line: k.edge[i] || tone(k.K[i], INK, .55), dx: k.side[i] ? 44 : 0, dy: k.side[i] ? 52 : 0 });
     x.rotate(-rot); x.strokeStyle = '#ffffffa0'; x.lineCap = 'round'; x.lineWidth = r * .06; x.beginPath(); x.arc(0, 0, r * .93, -2.6, -1.9); x.stroke(); x.restore();
   }
   function candy(x, b, k) {
@@ -200,7 +200,8 @@
     const all = fin >= 0 ? 0 : seg(b.u, 8, 9) ; if (z < 1) { box(x, 90, -170, 540, 190, 24, '#120d26', 10, '#3a2d63'); lamp(x, 'PDCA', 360, -75, 480, 150, tone(k.K[i], '#ffffff', .1), dark ? 0 : all * flick); }
     x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#0a0716'; x.lineWidth = 20; x.beginPath(); SIGN.forEach(([X, Y], j) => x[j ? 'lineTo' : 'moveTo'](X, Y)); x.closePath(); x.stroke(); x.strokeStyle = '#4a3f74'; x.lineWidth = 9; x.stroke();
     for (let j = 0; j < 4; j++) { // 看板。電気が来た順につき、番の文字がいちばん明るい
-      const [X, Y] = SIGN[j], me = j === i, lit = fin >= 0 ? (j ? 0 : fin > .9 ? 1 : fin > .82 ? .15 : fin > .76 ? .8 : 0) : me ? flick : b.lap === 0 ? (j < i ? .55 : 0) : .5; box(x, X - 158, Y - 190, 316, 430, 30, '#0e0a1f', 9, lit > .1 ? tone(k.K[j], '#0e0a1f', .3) : '#3a2d63');
+      const [X, Y] = SIGN[j], me = j === i, lit = fin >= 0 ? (j ? 0 : fin > .9 ? 1 : fin > .82 ? .15 : fin > .76 ? .8 : 0) : me ? flick : b.lap === 0 ? (j < i ? .55 : 0) : .5; const E = k.edge[j] || tone(k.K[j], '#0e0a1f', .3); // 看板の枠がフチ、看板の厚みが側面
+      if (k.side[j]) for (let q = 5; q > 0; q--) box(x, X - 158 + q * 4, Y - 190 + q * 5, 316, 430, 30, tone(k.side[j], '#0e0a1f', lit > .1 ? .15 : .75)); box(x, X - 158, Y - 190, 316, 430, 30, '#0e0a1f', 9, lit > .1 ? E : '#3a2d63');
       if (lit > .3) { x.fillStyle = k.K[j]; x.globalAlpha = .1 * lit; x.fillRect(X - 150, Y - 182, 300, 414); x.globalAlpha = 1; } tube(x, j, X, Y - 34, 250, k.K[j], lit); lamp(x, k.T[j], X, Y + 178, 276, 84, k.K[j], fin >= 0 ? 0 : lit, me && b.lap === 0 ? m => ({ s: b.s > .06 + m * .05 ? 1 : 0 }) : null);
     }
     const run = fin >= 0 ? seg(fin, .5, .74) : seg(b.f, .5, 1), A = fin >= 0 ? 3 : i, B = (A + 1) % 4; if (run > 0 && run < 1) for (let j = 9; j >= 0; j--) { const q = cl(run - j * .03), X = mix(SIGN[A][0], SIGN[B][0], q), Y = mix(SIGN[A][1], SIGN[B][1], q); x.globalAlpha = 1 - j / 10; dot(x, X, Y, 34 - j * 2, k.K[A] + '55'); dot(x, X, Y, 15 - j, '#fff'); x.globalAlpha = 1; }

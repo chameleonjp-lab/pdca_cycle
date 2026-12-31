@@ -50,6 +50,20 @@ async function scenes(part) {
   assert.deepEqual(bad, []); await end(p); console.log(`scenes ${part ? 'even' : 'odd'}: loop, both shapes, short and long words OK`);
 }
 
+// 色：全案で文字・側面・フチのどれを変えても絵が変わる。同じ色をそろえて選んでも、4文字を見分けられる
+async function colors() {
+  const p = await open();
+  const bad = await p.evaluate(() => {
+    const bad = [], none = ['', '', '', ''], all = ['#ff00ff', '#ff00ff', '#ff00ff', '#ff00ff'], c = document.createElement('canvas'); c.width = 180; c.height = 320; const x = c.getContext('2d', { alpha: false, willReadFrequently: true });
+    const film = (design, word, side, edge) => { const s = Movie.scene({ design, shape: 'tall', col: { own: { word, edge }, side, shade: none, text: ['Plan', 'Do', 'Check', 'Action'] } }), a = [.7, 3.6, 5.8, 7.4].map(t => { s.draw(x, t); return c.toDataURL(); }).join(); s.clear(); return a; };
+    for (let d = 1; d <= 20; d++) { const base = film(d, none, none, none); for (const [n, a] of [['文字', [all, none, none]], ['側面', [none, all, none]], ['フチ', [none, none, all]]]) if (film(d, ...a) === base) bad.push(d + n); }
+    const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+    for (const b of document.querySelectorAll('#tc [data-c]')) { const K = Ideas.setup(['Plan', 'Do', 'Check', 'Action'], none.map(() => ({ word: b.dataset.c }))).K.map(rgb); for (let i = 0; i < 4; i++) for (let j = 0; j < i; j++) if (Math.hypot(...K[i].map((v, q) => v - K[j][q])) < 40) bad.push(`${b.dataset.c} ${i}${j}`); }
+    return bad;
+  });
+  assert.deepEqual(bad, []); await end(p); console.log('colors: every style reacts to face, side and edge; same colors stay distinct OK');
+}
+
 // 選ぶ欄：矢印、止める、色、開き直したとき、前の版の色、15言語
 async function picker() {
   const p = await open({ store: { 'pdca-movie': JSON.stringify({ f: ['#080808', '#d7263d', '#080808', '#080808'], e: ['', '', '', ''], r: ['#ffffff', '#ffffff', '#ffffff', '#ffffff'] }) } });
@@ -61,6 +75,7 @@ async function picker() {
   await p.click('#dr'); assert.equal(await p.inputValue('#ds'), '1');
   let a = await shot(); await p.waitForTimeout(400); assert.notEqual(await shot(), a);
   await p.click('#dp'); a = await shot(); await p.waitForTimeout(300); assert.equal(await shot(), a); assert.equal(await p.getAttribute('#dp', 'aria-pressed'), 'true');
+  await p.click('#dr'); assert.equal(await p.getAttribute('#dp', 'aria-pressed'), 'true'); const b = await shot(); assert.notEqual(b, a); await p.waitForTimeout(300); assert.equal(await shot(), b); await p.click('#dl'); // 止めたまま別の構成を見られる
   await p.click('#nx');
   const dot = k => p.evaluate(k => getComputedStyle(document.querySelector(`#tk [data-k=${k}] i`)).backgroundColor, k);
   await p.click('#tw [data-w="0"]'); assert.equal(await dot('f'), 'rgb(255, 74, 61)'); // 選んでいない文字は、案の色を示す
@@ -79,7 +94,12 @@ async function picker() {
 async function make(design, shape, output) {
   const p = await open(); await p.click('#toMovie'); await p.selectOption('#ds', String(design)); await p.click('#nx'); await p.click('#nx2'); await p.click('#s-' + shape);
   await p.click('#exportQuality'); await p.click(`#formatList button[value="${output}"]`);
-  if (output === 'gif') { await p.click('#mk'); await p.click('#mvBack'); await p.click('#nx2'); await p.waitForFunction(() => !mk.disabled); assert(await p.isVisible('#dz')); const a = await p.evaluate(() => mcv.toDataURL()); await p.waitForFunction(a => mcv.toDataURL() !== a, a); }
+  if (output === 'gif') { await p.click('#mk'); await p.click('#mvBack'); await p.click('#nx2'); await p.selectOption('#ds', '3'); assert.equal(await p.evaluate(() => localStorage.getItem('pdca-design')), '3'); await p.selectOption('#ds', String(design)); await p.waitForFunction(() => !mk.disabled); assert(await p.isVisible('#dz')); const a = await p.evaluate(() => mcv.toDataURL()); await p.waitForFunction(a => mcv.toDataURL() !== a, a); }
+  if (output === '360') { // 録画の途中で画面を離れたら、理由を伝えて見本に戻る
+    const hide = v => p.evaluate(v => { Object.defineProperty(document, 'hidden', { value: v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, v);
+    await p.click('#mk'); await p.waitForTimeout(900); await hide(true); await p.waitForFunction(() => !mk.disabled); await hide(false);
+    assert.match(await p.textContent('#mt'), /画面を離れた/); const a = await p.evaluate(() => mcv.toDataURL()); await p.waitForFunction(a => mcv.toDataURL() !== a, a);
+  }
   await p.click('#mk'); assert(await p.isHidden('#dz')); assert(await p.isHidden('#dp'));
   await p.locator('#after').waitFor();
   if (output === 'gif') assert.deepEqual(await p.evaluate(() => gifPreview.decode().then(() => [gifPreview.naturalWidth, gifPreview.naturalHeight])), shape === 'tall' ? [144, 256] : [256, 144]);
@@ -95,5 +115,5 @@ async function make(design, shape, output) {
 }
 (async () => {
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
-  try { await Promise.all([scenes(0), scenes(1)]); await picker(); await make(12, 'tall', 'gif'); await make(5, 'tall', '360'); await make(17, 'wide', '240'); } finally { await browser.close(); }
+  try { await Promise.all([scenes(0), scenes(1), colors()]); await picker(); await make(12, 'tall', 'gif'); await make(5, 'tall', '360'); await make(17, 'wide', '240'); } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });
