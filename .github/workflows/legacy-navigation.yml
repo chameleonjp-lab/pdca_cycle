@@ -9,7 +9,6 @@ on:
 permissions:
   contents: read
   pages: read
-  checks: read
 jobs:
   verify:
     if: github.repository == 'chameleonjp-lab/pdca_cycle'
@@ -45,7 +44,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          gh api "repos/$GITHUB_REPOSITORY/check-runs/164281774898/annotations" --jq 'map(.message)' || true
           gh api "repos/$GITHUB_REPOSITORY/pages" --jq '[.build_type,.source.branch,.source.path,.html_url] | @tsv'
           test "$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.build_type')" = workflow
           test "$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.html_url')" = https://chameleonjp-lab.github.io/pdca_cycle/
