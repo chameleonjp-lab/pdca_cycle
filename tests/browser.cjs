@@ -113,15 +113,18 @@ async function gestureChecks() {
   const p=await page({silent:true});
   await ready(p,'2d');
   const cdp=await p.context().newCDPSession(p);
-  const touch=(type,...points)=>cdp.send('Input.dispatchTouchEvent',{
-    type,touchPoints:points.map(([x,y],i)=>({x,y,id:i+1}))
+  const touch=(type,points=[],timestamp)=>cdp.send('Input.dispatchTouchEvent',{
+    type,timestamp,touchPoints:points.map(([x,y],i)=>({x,y,id:i+1}))
   });
-  const swipe=async (from,to)=>{
-    await touch('touchStart',from);
-    await touch('touchMove',[(from[0]+to[0])/2,(from[1]+to[1])/2]);
-    await touch('touchMove',to);
-    await touch('touchEnd');
+  // 判定は離す直前の110msを使う。描画待ちの時間を指を止めた時間に混ぜない。
+  const stroke=async steps=>{
+    const start=Date.now()/1000;
+    for (const [i,[type,...points]] of steps.entries()) await touch(type,points,start+i*.025);
   };
+  const swipe=(from,to)=>stroke([
+    ['touchStart',from],['touchMove',[(from[0]+to[0])/2,(from[1]+to[1])/2]],
+    ['touchMove',to],['touchEnd']
+  ]);
   const viewport=()=>p.evaluate(()=>[location.href,history.length,visualViewport.scale,scrollX,scrollY]);
   const initial=await viewport();
   assert.deepEqual(await p.evaluate(()=>{
@@ -153,15 +156,14 @@ async function gestureChecks() {
       stage.querySelector('canvas').dispatchEvent(new Event(type,{bubbles:true,cancelable:true})));
   }),[]);
   await p.touchscreen.tap(190,260);await p.touchscreen.tap(190,260);
-  await touch('touchStart',[190,260]);await p.waitForTimeout(750);await touch('touchEnd');
+  await touch('touchStart',[[190,260]]);await p.waitForTimeout(750);await touch('touchEnd');
   await swipe([1,260],[330,260]);
   await swipe([195,90],[195,500]);
-  await touch('touchStart',[318,240]);
-  await touch('touchStart',[318,240],[110,310]);
-  await touch('touchMove',[240,240],[175,310]);
-  await touch('touchMove',[60,240],[320,310]);
-  await touch('touchEnd');
-  await touch('touchStart',[360,260]);await touch('touchMove',[120,260]);await touch('touchCancel');
+  await stroke([
+    ['touchStart',[318,240]],['touchStart',[318,240],[110,310]],
+    ['touchMove',[240,240],[175,310]],['touchMove',[60,240],[320,310]],['touchEnd']
+  ]);
+  await stroke([['touchStart',[360,260]],['touchMove',[120,260]],['touchCancel']]);
   assert.deepEqual(await slots(),empty);
   // 右端から左へ1回だけ流せる。ブラウザの履歴・拡大率・スクロールは変わらない。
   await swipe([389,260],[24,260]);
