@@ -438,6 +438,8 @@ body.home:not(.shop) #stage{width:100%;max-width:440px;height:clamp(110px,24vh,2
 #vl{margin:0 0 10px;font-size:14px;font-weight:700}
 #vs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}#vs button{min-width:0;padding:0 2px;font-size:14px}
 #vs[hidden]{display:none}body.shop #homeSound{top:10px}
+/* 一度エンディングを見た人にだけ出す */
+#trials{display:grid;grid-template-columns:1fr;gap:8px;margin-top:22px;padding-top:22px;border-top:1px solid #3a3a3a}#trials button{min-width:0;padding:4px;line-height:1.25;white-space:normal}#trials[hidden]{display:none}
 .cr{margin:18px 0 0;color:#a5a5a5;font-size:12px;line-height:1.6}.cr a{color:inherit}
 
 /* スキップの合図：白と黒がゆっくり入れ替わる（1秒に1回より遅い）。「動きを減らす」設定でも、位置は動かないので出す */

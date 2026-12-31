@@ -28,6 +28,7 @@ function rules(){
   const p=await b.newPage({viewport:{width:390,height:700},locale:'ja-JP'}),errors=[];p.on('pageerror',e=>errors.push(e.message));
   await p.addInitScript(()=>localStorage.setItem('pdca-guide2','play,auto'));
   await p.route('**/*',r=>{const u=new URL(r.request().url());if(u.origin!=='https://game.test')return r.abort();const f=path.resolve(root,'.'+(u.pathname==='/'?'/index.html':u.pathname));return fs.existsSync(f)?r.fulfill({path:f}):r.abort();});
+  await p.addInitScript(()=>{const f=sessionStorage.getItem('fin');if(f){sessionStorage.removeItem('fin');sessionStorage.removeItem('pdca-run');localStorage.setItem('pdca-save',f);}});
   await p.addInitScript(()=>{const k=sessionStorage.getItem('keep');if(k){sessionStorage.removeItem('keep');sessionStorage.setItem('pdca-run',k);}});
   await p.addInitScript(st=>{if(!localStorage.first){localStorage.first='1';localStorage.setItem('pdca-save',JSON.stringify({earn:1000,own:{},corp:{rev:7,cash:5}}));sessionStorage.setItem('pdca-run',st);}},JSON.stringify({t:Date.now(),S:start}));
   const run=()=>p.evaluate(()=>JSON.parse(sessionStorage.getItem('pdca-run')).S),bank=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('pdca-save')));
@@ -59,6 +60,12 @@ function rules(){
     await p.evaluate(s=>{sessionStorage.setItem('keep',s);},JSON.stringify({t:Date.now(),S}));
     await p.reload({waitUntil:'domcontentloaded'});await enter();await p.waitForFunction(()=>!document.getElementById('sk').disabled);
     assert.equal(await p.evaluate(()=>document.getElementById('sk').classList.contains('call')),want,'点滅 '+gone);
+  }
+  // 「エンディングを見る」は、一度見た人にだけ出る。壊れた記録では出さない
+  for(const [fin,want] of [[null,false],[{t:1,time:'x'},false],[{t:1,time:700,cyc:120,bold:3,asks:5,part:0},true]]){
+    await p.evaluate(f=>sessionStorage.setItem('fin',JSON.stringify({fin:f})),fin);await p.reload({waitUntil:'domcontentloaded'});await p.locator('#boot').waitFor({state:'detached'});
+    await p.evaluate(()=>document.getElementById('settingsOpen').click());
+    assert.equal(await p.locator('#toEnd').isVisible(),want,'見返す');
   }
   await b.close();console.log('screen ok');
 })().catch(e=>{console.error(e);process.exit(1);});

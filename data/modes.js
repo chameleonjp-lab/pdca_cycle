@@ -3,6 +3,7 @@
 window.MODES = {
 "ja": {
   "m_au": "PDCAで<wbr>事業拡大",
+  "m_end": "エンディングを見る",
   "m_err": "読み込めませんでした。もう一度",
   "c_pj": "未来予測サービス|自由な働き方支援|心と体の調和事業|新しい地理教育|体内クリーン事業|安心な住まい事業",
   "c_prj": "プロジェクト{0}",
@@ -194,6 +195,7 @@ window.MODES = {
 },
 "en": {
   "m_au": "Grow a business with PDCA",
+  "m_end": "See the ending",
   "m_err": "Couldn’t load. Try again",
   "c_pj": "Future Forecast Service|Flexible Work Support|Mind and Body Harmony|New Geography Education|Inner Body Clean-up|Safe Home Living",
   "c_prj": "Project {0}",
@@ -385,6 +387,7 @@ window.MODES = {
 },
 "es": {
   "m_au": "Haz crecer la empresa con PDCA",
+  "m_end": "Ver el final",
   "m_err": "No se pudo cargar. Reintenta",
   "c_pj": "Servicio de Previsión del Futuro|Apoyo al Trabajo Libre|Armonía de Cuerpo y Mente|Nueva Educación Geográfica|Limpieza Interior del Cuerpo|Hogar Tranquilo",
   "c_prj": "Proyecto {0}",
@@ -576,6 +579,7 @@ window.MODES = {
 },
 "pt-BR": {
   "m_au": "Expandir a empresa com PDCA",
+  "m_end": "Ver o final",
   "m_err": "Não carregou. Tente de novo",
   "c_pj": "Serviço de Previsão do Futuro|Apoio ao Trabalho Livre|Harmonia de Corpo e Mente|Nova Educação Geográfica|Limpeza Interna do Corpo|Lar Tranquilo",
   "c_prj": "Projeto {0}",
@@ -767,6 +771,7 @@ window.MODES = {
 },
 "zh-CN": {
   "m_au": "用PDCA扩大事业",
+  "m_end": "看结局",
   "m_err": "加载失败，请再试一次",
   "c_pj": "未来预测服务|自由工作支援|身心调和事业|新地理教育|体内清洁事业|安心居家事业",
   "c_prj": "项目{0}",
@@ -958,6 +963,7 @@ window.MODES = {
 },
 "zh-TW": {
   "m_au": "用PDCA擴大事業",
+  "m_end": "看結局",
   "m_err": "載入失敗，請再試一次",
   "c_pj": "未來預測服務|自由工作支援|身心調和事業|新地理教育|體內清潔事業|安心居家事業",
   "c_prj": "專案{0}",
@@ -1149,6 +1155,7 @@ window.MODES = {
 },
 "fr": {
   "m_au": "Développer l’entreprise avec le PDCA",
+  "m_end": "Voir la fin",
   "m_err": "Échec du chargement. Réessayez",
   "c_pj": "Service de Prévision du Futur|Soutien au Travail Libre|Harmonie Corps et Esprit|Nouvelle Éducation Géographique|Nettoyage Intérieur du Corps|Maison Sereine",
   "c_prj": "Projet {0}",
@@ -1340,6 +1347,7 @@ window.MODES = {
 },
 "de": {
   "m_au": "Mit PDCA die Firma ausbauen",
+  "m_end": "Ende ansehen",
   "m_err": "Laden fehlgeschlagen. Nochmal",
   "c_pj": "Zukunftsprognose-Dienst|Hilfe für freies Arbeiten|Einklang von Körper und Geist|Neue Erdkunde|Innere Körperreinigung|Sicheres Wohnen",
   "c_prj": "Projekt {0}",
@@ -1531,6 +1539,7 @@ window.MODES = {
 },
 "it": {
   "m_au": "Fai crescere l’azienda col PDCA",
+  "m_end": "Guarda il finale",
   "m_err": "Caricamento non riuscito. Riprova",
   "c_pj": "Servizio Previsioni Future|Sostegno al Lavoro Libero|Armonia di Corpo e Mente|Nuova Educazione Geografica|Pulizia Interna del Corpo|Casa Serena",
   "c_prj": "Progetto {0}",
@@ -1722,6 +1731,7 @@ window.MODES = {
 },
 "ko": {
   "m_au": "PDCA로 사업 확장",
+  "m_end": "결말 보기",
   "m_err": "불러오지 못했습니다. 다시 시도하세요",
   "c_pj": "미래 예측 서비스|자유로운 일하기 지원|몸과 마음의 조화 사업|새로운 지리 교육|체내 클린 사업|안심 주거 사업",
   "c_prj": "프로젝트 {0}",
@@ -1913,6 +1923,7 @@ window.MODES = {
 },
 "ru": {
   "m_au": "Развивать бизнес с PDCA",
+  "m_end": "Финал",
   "m_err": "Не загрузилось. Ещё раз",
   "c_pj": "Служба прогнозов будущего|Помощь в свободной работе|Гармония тела и духа|Новая география|Внутреннее очищение тела|Спокойный дом",
   "c_prj": "Проект {0}",
@@ -2104,6 +2115,7 @@ window.MODES = {
 },
 "id": {
   "m_au": "Kembangkan bisnis dengan PDCA",
+  "m_end": "Lihat akhir",
   "m_err": "Gagal dimuat. Coba lagi",
   "c_pj": "Layanan Ramalan Masa Depan|Dukungan Kerja Bebas|Harmoni Tubuh dan Pikiran|Pendidikan Geografi Baru|Pembersihan Dalam Tubuh|Rumah Tenang",
   "c_prj": "Proyek {0}",
@@ -2295,6 +2307,7 @@ window.MODES = {
 },
 "tr": {
   "m_au": "PDCA ile işi büyüt",
+  "m_end": "Sonu izle",
   "m_err": "Yüklenemedi. Tekrar dene",
   "c_pj": "Gelecek Tahmin Hizmeti|Özgür Çalışma Desteği|Beden ve Zihin Uyumu|Yeni Coğrafya Eğitimi|Vücut İçi Temizlik|Huzurlu Ev",
   "c_prj": "Proje {0}",
@@ -2486,6 +2499,7 @@ window.MODES = {
 },
 "vi": {
   "m_au": "Mở rộng kinh doanh với PDCA",
+  "m_end": "Xem kết thúc",
   "m_err": "Không tải được. Hãy thử lại",
   "c_pj": "Dịch vụ dự báo tương lai|Hỗ trợ làm việc tự do|Hài hòa thân và tâm|Giáo dục địa lý mới|Làm sạch bên trong cơ thể|Nhà ở an tâm",
   "c_prj": "Dự án {0}",
@@ -2677,6 +2691,7 @@ window.MODES = {
 },
 "th": {
   "m_au": "ขยายธุรกิจด้วย PDCA",
+  "m_end": "ดูตอนจบ",
   "m_err": "โหลดไม่สำเร็จ ลองอีกครั้ง",
   "c_pj": "บริการทำนายอนาคต|สนับสนุนงานอิสระ|ธุรกิจสมดุลกายใจ|ภูมิศาสตร์แนวใหม่|ธุรกิจล้างภายในกาย|ธุรกิจบ้านอุ่นใจ",
   "c_prj": "โครงการ {0}",
