@@ -6,12 +6,63 @@ const fs = require('node:fs');
 const root = path.resolve(__dirname, '..');
 const origin = 'http://localhost/pdca_cycle/';
 let browser;
-async function page({gl=false, reject='', bad=false, silent=false, delay=false}={}) {
+async function page({gl=false, reject='', bad=false, silent=false, delay=false, audio=false}={}) {
   const p = await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true,locale:'ja-JP'});
   p.setDefaultTimeout(35000);
   p.errors = [];
   p.on('pageerror',e=>p.errors.push(e.message));
   p.on('console',m=>{ if (m.type()==='error'&&!m.text().startsWith('Failed to load resource')) p.errors.push(m.text().slice(-250)); });
+  if(audio) await p.addInitScript(()=>{
+    // 合成したバッファの読み出しで雑音が混ざる環境を想定。読み出したら失敗。
+    const done=new WeakSet(), render=OfflineAudioContext.prototype.startRendering;
+    const samples=AudioBuffer.prototype.getChannelData;
+    window.audit={reads:0,loops:new Map(),peaks:[],shots:0,words:0,hits:[]};
+    const clips=new WeakSet(), decode=BaseAudioContext.prototype.decodeAudioData;
+    BaseAudioContext.prototype.decodeAudioData=function(bytes,...args){
+      const hit=window.LINES.some(code=>atob(code).length===bytes.byteLength);
+      const task=decode.call(this,bytes,...args);
+      if(hit)task.then(buffer=>clips.add(buffer));
+      return task;
+    };
+    function check(b){
+      if(done.has(b))return;
+      done.add(b);
+      const a=samples.call(b,0);
+      let peak=0;
+      for(const v of a)peak=Math.max(peak,Math.abs(v));
+      audit.peaks.push([b.duration,peak]);
+    }
+    OfflineAudioContext.prototype.startRendering=function(){
+      this.addEventListener('complete',e=>check(e.renderedBuffer));
+      const task=render.call(this);
+      task.then(check); return task;
+    };
+    for(const name of ['getChannelData','copyFromChannel']){
+      const original=AudioBuffer.prototype[name];
+      AudioBuffer.prototype[name]=function(...args){
+        if(done.has(this)){audit.reads++;throw Error('rendered buffer readback');}
+        return original.apply(this,args);
+      };
+    }
+    const start=AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start=function(...args){
+      const result=start.apply(this,args);
+      if(this.context instanceof AudioContext){
+        if(this.loop){
+          audit.loops.set(this,this.buffer.duration);
+          if(this.buffer.duration===16)audit.resultAt=this.context.currentTime;
+          this.addEventListener('ended',()=>audit.loops.delete(this));
+        }else if(clips.has(this.buffer))audit.hits.push((args[0] || this.context.currentTime)+this.buffer.duration);
+        else if(this.buffer.duration<2)audit.words++;
+      }
+      return result;
+    };
+    const osc=OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start=function(...args){
+      if(this.context instanceof AudioContext)audit.shots++;
+      return osc.apply(this,args);
+    };
+  });
   await p.addInitScript(({gl,bad,silent})=>{
     window.progressLog=[];
     new MutationObserver(()=>{
@@ -175,7 +226,71 @@ async function gestureChecks() {
   assert.deepEqual(p.errors,[]);await p.close();
   console.log('edge swipes, double tap, hold, pinch, cancellation, scroll, slider and tap OK');
 }
+async function soundChecks(){
+  const p=await page({audio:true});
+  await ready(p,'2d');
+  const loops=async (n,len)=>p.waitForFunction(([n,len])=>
+    audit.loops.size===n&&[...audit.loops.values()].every(v=>Math.abs(v-len)<.001),[n,len]);
+  const tap=id=>p.tap('#'+id);
+  await loops(0,0);
+  await tap('homeSound');await loops(1,20);
+  await tap('homeSound');await loops(0,0);
+  await tap('homeSound');await loops(1,20);
+  await tap('v-kurono');await tap('v-nemoF');await tap('go');
+  await loops(0,0);
+  const words=await p.evaluate(()=>audit.words);
+  await p.waitForTimeout(800);
+  assert.equal(await p.evaluate(()=>audit.words),words);
+  await p.keyboard.press('ArrowLeft');await loops(4,12.8);
+  await tap('snd');await loops(0,0);
+  await tap('snd');await loops(4,12.8);
+  // 同じフレームに残りの3文字を投入。吹き出しの文と衝突時の声を別々に確認する。
+  await p.evaluate(()=>{
+    for(let i=0;i<3;i++) for(const type of ['keydown','keyup'])
+      window.dispatchEvent(new KeyboardEvent(type,{code:'ArrowLeft'}));
+  });
+  await p.waitForFunction(()=>audit.hits.length>0);
+  const lines=await p.locator('#stage .say:not([hidden])').allTextContents();
+  assert(lines.length && lines.every(text=>text && !/oh my god/i.test(text)));
+  assert.equal(await p.evaluate(()=>audit.hits.length),1);
+  await p.click('#ff');await p.click('#sk');await loops(1,16);
+  await tap('resultSound');await loops(0,0);
+  await tap('resultSound');await loops(1,16);
+  await tap('toHome');await loops(1,20);
+  await tap('toMovie');await loops(0,0);
+  await tap('nx');await tap('nx2');await choose(p,'#exportQuality','240');
+  await tap('mk');
+  await p.waitForFunction(()=>!mvd.hidden&&mvd.readyState>0);
+  assert(await p.evaluate(()=>!mvd.error && mvd.duration>10));
+  await tap('mvHome');await loops(1,20);
+  const data=await p.evaluate(()=>[audit.reads,audit.peaks,audit.shots]);
+  assert.equal(data[0],0);
+  assert.equal(data[1].length,7);
+  assert(data[1].every(([d,v])=>Number.isFinite(v)&&v>.01&&d>10));
+  assert(data[1].at(-1)[1]<.8);
+  assert(data[2]>0);
+  // 終了時に残り2文字が同時に砕ける状態から再開。吹き出しは2つ、声は1つ、語尾の後に結果。
+  const run=await p.evaluate(()=>{
+    const s=Core.make();
+    for(let i=0;i<4;i++){
+      const o=Core.launch(s,4);
+      if(i>1)o.st='gone';
+      else o.give=o.take=1;
+    }
+    return s;
+  });
+  await p.addInitScript(S=>sessionStorage.setItem('pdca-run',JSON.stringify({t:Date.now(),S})),run);
+  await p.reload();await ready(p,'2d');await tap('hb');
+  await loops(1,16);
+  const end=await p.evaluate(()=>[audit.resultAt,audit.hits]);
+  assert.equal(end[1].length,1);
+  assert(end[0]>=end[1][0]);
+  assert.equal(await p.locator('#stage .say.broken:not([hidden])').count(),2);
+  assert.deepEqual(p.errors,[]);await p.close();
+  console.log('home, voice preview, play, collision voice and text, fast forward, score, mute, movie and no readback OK');
+}
 async function checks() {
+  await soundChecks();
   await gestureChecks();
   await qualityChecks();
   let p=await page({reject:'js/movie.js',silent:true});

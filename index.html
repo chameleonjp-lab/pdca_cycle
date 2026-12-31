@@ -28,11 +28,17 @@ noscript{color:white;position:fixed;top:0;z-index:30}
 <header>
   <button id="home" data-t="home">ホーム</button>
   <strong>PDCAサイクルを回そう</strong>
-  <button id="snd" aria-pressed="true">音あり</button>
+  <button id="snd" data-sound aria-pressed="true">音あり</button>
   <button id="again" data-t="again">やり直す</button>
 </header>
 <section id="top"><div id="tb"><label id="lg"><span lang="en">Language</span><select id="ls" aria-label="Language"></select></label><p id="nt"><b data-t="care">ご注意</b> <span data-t="care2">回る動きが続きます。<wbr>目が回りそうなら<wbr>休んでください。</span></p></div><h1><span>PDCAサイクルを</span><span>回そう</span></h1></section>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
+  <symbol id="speaker" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/></symbol>
+</defs></svg>
 <main id="stage">
+  <button type="button" id="homeSound" data-sound class="speaker waiting" aria-label="音あり">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#speaker"/><path class="listen" d="M16 7l6 5-6 5z" fill="currentColor"/><path class="waves" d="M15 8q4 4 0 8m3-11q7 7 0 14"/><path class="cross" d="M16 9l6 6m0-6-6 6"/></svg>
+  </button>
   <p id="hint" hidden><i></i><span id="ht"></span></p>
   <div id="hold" role="alertdialog" aria-labelledby="hm" hidden><p id="hm"></p><button id="hb" data-t="hold">続ける</button></div>
   <div id="tl"><button id="ff" aria-pressed="false" disabled data-t="ff">早送り</button><button id="sk" disabled data-t="sk">スキップ</button></div>
@@ -90,7 +96,11 @@ noscript{color:white;position:fixed;top:0;z-index:30}
     <div><h2 data-t="sale">売上</h2><span class="c m"><span id="rs">0</span><small id="rm2">万円</small></span></div><p id="rd" hidden></p><p id="rb"></p></div>
     <dl id="rl"></dl>
     <p id="cm"></p>
-    <div class="bt"><button id="retry" data-t="retry">もう一度流す</button><button id="toHome" data-t="tohome">ホームへ</button></div>
+    <div class="bt"><button id="retry" data-t="retry">もう一度流す</button><button id="toHome" data-t="tohome">ホームへ</button>
+      <button type="button" id="resultSound" data-sound class="speaker" aria-label="音なし">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#speaker"/><path class="waves" d="M15 8q4 4 0 8m3-11q7 7 0 14"/><path class="cross" d="M16 9l6 6m0-6-6 6"/></svg>
+      </button>
+    </div>
   </div>
 </div>
 
@@ -202,7 +212,7 @@ noscript{color:white;position:fixed;top:0;z-index:30}
   function load(path) {
     return new Promise((ok, reject) => {
       const css = path.endsWith('.css'), el = document.createElement(css ? 'link' : 'script');
-      const url = path + '?v=6';
+      const url = path + '?v=7';
       if (css) { el.rel = 'stylesheet'; el.href = url; }
       else { el.async = false; el.src = url; }
       el.onload = () => { progress(60 * ++count / files.length); ok(); };
@@ -221,7 +231,7 @@ noscript{color:white;position:fixed;top:0;z-index:30}
     try { await Promise.all(files.map(load)); }
     finally { removeEventListener('error', duringLoad); }
     if (stopped) return;
-    if (!window.LINES || !window.Movie?.record || !window.PdcaGif?.encode || !window.PDCA_WORDS || typeof comment !== 'function' ||
+    if (!Array.isArray(window.LINES) || !window.LINES.length || !window.Movie?.record || !window.PdcaGif?.encode || !window.PDCA_WORDS || typeof comment !== 'function' ||
         typeof GRIPE === 'undefined' || typeof createFlatView !== 'function') throw new Error('Incomplete game data');
     phase.textContent = msg('load');
     // 60〜90%は音声のデコードと曲の準備、最後の10%はコースと初回描画。

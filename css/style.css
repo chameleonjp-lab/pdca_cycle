@@ -271,3 +271,15 @@ body.shop{grid-template:minmax(0,1fr)/1fr 1fr}body.shop #stage{grid-area:1/1;hei
  #shape,#exportRow,#mk{margin-top:6px}
  #mk{min-height:44px;white-space:normal;overflow-wrap:anywhere;font-size:17px}
 }
+
+/* 音の切り替え。ホームの最初の操作までは再生マークを表示。 */
+.speaker{display:grid;place-items:center;min-width:44px;min-height:44px;padding:0}
+.speaker svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.speaker .listen,.speaker .waves,.speaker .cross{display:none}
+.speaker.waiting .listen,.speaker:not(.waiting)[aria-pressed=true] .waves,.speaker:not(.waiting)[aria-pressed=false] .cross{display:block}
+#homeSound{position:absolute;z-index:3;right:max(12px,calc(50% - 264px));top:0;border-radius:50%;border-color:#737373}
+body:not(.home) #homeSound,#homeSound:disabled{display:none}
+#sheet .bt{grid-template-columns:1.85fr 1.15fr 44px;gap:6px}
+#sheet #resultSound{color:var(--k);background:var(--w);padding:0}
+#sheet .bt button{white-space:normal;overflow-wrap:anywhere;line-height:1.25}
+@media(max-width:400px){#sheet .bt button{font-size:14px;padding:0 2px}}
