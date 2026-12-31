@@ -8,7 +8,7 @@ const origin = 'http://localhost/pdca_cycle/';
 let browser;
 async function page({gl=false, reject='', bad=false, silent=false, delay=false, audio=false}={}) {
   const p = await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true,locale:'ja-JP'});
-  await p.addInitScript(()=>localStorage.setItem('pdca-guide2','play,auto'));
+  await p.addInitScript(()=>localStorage.setItem('pdca-guide2','play,auto,tap'));
   p.setDefaultTimeout(35000);
   p.errors = [];
   p.on('pageerror',e=>p.errors.push(e.message));
@@ -105,7 +105,7 @@ async function page({gl=false, reject='', bad=false, silent=false, delay=false, 
 }
 async function ready(p,view) {
   await p.locator('#boot').waitFor({state:'detached'});
-  assert.equal(await p.locator('#stage canvas').getAttribute('data-view'),view);
+  assert.equal(await p.locator('#stage canvas:not(#km)').getAttribute('data-view'),view);
   const values=await p.evaluate(()=>progressLog);
   assert.equal(values.at(-1),100);
   assert(values.includes(0)&&values.includes(60)&&values.includes(90));
@@ -414,12 +414,12 @@ async function checks() {
   await p.click('#go');
   await p.keyboard.press('ArrowLeft');assert.equal((await state())[1],'next');
   await p.evaluate(()=>{
-    const canvas=document.querySelector('#stage canvas');
+    const canvas=document.querySelector('#stage canvas:not(#km)');
     const gl=canvas.getContext('webgl2')||canvas.getContext('webgl');
     gl.getExtension('WEBGL_lose_context').loseContext();
   });
-  await p.locator('#stage canvas[data-view="2d"]').waitFor();
-  assert.equal(await p.locator('#stage canvas').count(),1);
+  await p.locator('#stage canvas:not(#km)[data-view="2d"]').waitFor();
+  assert.equal(await p.locator('#stage canvas:not(#km)').count(),1);
   assert(await p.evaluate(()=>stage.querySelector('canvas').width===Math.round(stage.clientWidth*1.5)));
   assert.equal((await state())[1],'next');await p.keyboard.press('ArrowLeft');assert.equal((await state())[2],'next');
   assert.deepEqual(p.errors,[]);await p.close();console.log('3D and mid-run WebGL loss OK');

@@ -21,12 +21,13 @@ const PRICE = 850;
 const ITEMS = [...CH.map((_, i) => ['f' + i, '#080808']), ...CH.map((_, i) => ['e' + i, '#ffffff']), ...CH.map((_, i) => ['s' + i, '#a6a6a6']), ['course', '#ffffff'], ['rimB', '#0c0c0c'], ['rimW', '#ffffff'], ['logo', '#ffffff'], ['disc', '#1b1b1b'], ['ring', '#ffffff']];
 const label = id => /^[fes]\d$/.test(id) ? msg('i' + id[0].toUpperCase(), CH[id[1]]) : msg(id);
 const Bank = (() => {
-  const KEY = 'pdca-save', d = { earn: 0, used: 0, own: {}, corp: null, auto: null, fin: null }; let paint = () => {}, doc = null, timer = 0, busy = false, again = false;
+  const KEY = 'pdca-save', d = { earn: 0, used: 0, own: {}, corp: null, auto: null, fin: null, best: 0 }; let paint = () => {}, doc = null, timer = 0, busy = false, again = false;
   const story = f => !!f && [f.t, f.time, f.cyc, f.bold, f.asks, f.part].every(v => Number.isFinite(v) && v >= 0) && f.bold <= f.asks;
   function merge(x) {
     if (!x || typeof x !== 'object') return;
     if (Number.isSafeInteger(x.earn) && x.earn > d.earn) d.earn = Math.floor(x.earn);
     if (Number.isSafeInteger(x.used) && x.used > d.used) d.used = x.used;
+    if (Number.isSafeInteger(x.best) && x.best > d.best) d.best = x.best; // 「PDCAを回す」の、1回の最高額
     if (Number.isSafeInteger(x.corp?.rev) && (!d.corp || x.corp.rev > d.corp.rev)) d.corp = JSON.parse(JSON.stringify(x.corp)); // 前にあった「会社をつくる」の記録。もう使わないが、消さずに残す
     if (Rule.valid(x.auto) && (!d.auto || x.auto.rev > d.auto.rev)) d.auto = JSON.parse(JSON.stringify(x.auto)); // 事業拡大の記録
     if (story(x.fin) && (!d.fin || x.fin.t > d.fin.t)) d.fin = { ...x.fin }; // 最後に見たエンディングの結果。「最初から」にしても残す
@@ -53,6 +54,7 @@ const Bank = (() => {
     // 同じ売上を2度数えない。滑っている間は端末の中にだけ書き、通信は結果が出てからにする
     met: () => !!(d.auto?.met || d.corp?.met), fin: () => d.fin, ended(e) { const f = { t: Date.now(), time: e.time, cyc: e.cyc, bold: e.bold, asks: e.asks, part: e.part }; if (story(f)) { d.fin = f; save(); } }, auto: () => d.auto, setAuto(c, send) { d.auto = c; send ? save() : keep(); },
     deposit(send) { const v = S.sales - (S.banked || 0), u = S.spent - (S.paid || 0); if (v > 0 || u > 0) { S.banked = S.sales; S.paid = S.spent; d.earn += v; d.used += u; later = true; keep(); } if (send && later) { later = false; save(); } },
+    record(v) { const was = d.best; if (v > was) { d.best = v; later = true; keep(); } return was; }, // 前の自己ベストを返す
     buy(id) { if (d.own[id] || left() < PRICE) return false; d.own[id] = { c: this.col(id), t: Date.now() }; save(200); paint(); return true; },
     set(id, c) { if (!d.own[id]) return; d.own[id] = { c, t: Date.now() }; save(); paint(); }
   };
@@ -342,6 +344,7 @@ function result() {
   $('rc').textContent = Core.cycles(S); cash('rs', 'rm2', S.sales); $('rd').hidden = !S.lost; $('rd').textContent = msg('loss', yen(S.lost)); $('rx').hidden = !S.spent; $('rx').textContent = msg('u_sp', yen(S.spent)); shown = Core.net(S); cash('sv', 'su', shown);
   $('rl').innerHTML = WORD.map((w, i) => `<dt>${w}</dt><dd class="b"><span style="width:${n[i] / m * 100}%"></span></dd><dd class="v">${n[i]}<em>${Lang.unit(0)}</em></dd>`).join('');
   $('cm').innerHTML = remark(n, S.rs.filter(o => o.st === 'gone').map(o => o.c), S.sales, Object.keys(S.flip), S.lost, yen).map(t => `<span>${phrase(t)}</span>`).join('');
+  const top = Bank.record(S.sales); $('bs').hidden = !top; $('bt').textContent = S.sales > top ? msg('f_new') : msg('f_to', yen(top - S.sales)); $('bs').querySelector('s').style.width = Math.min(100, S.sales / Math.max(1, top) * 100) + '%'; $('bs').classList.toggle('new', S.sales > top); // どれだけ近かったか
   Bank.deposit(true); Run.save(); $('rb').textContent = msg('sav', yen(Bank.left()));
   $('res').hidden = false; Snd.finish();
   $('retry').focus({ preventScroll: true });
@@ -746,6 +749,7 @@ function startGame() {
     const e = Core.use(S, kind); if (!e) return;
     Ahead.of = null; // 先に計算しておいた結果は、もう使えない
     kind === 'boost' ? Snd.fx('launch', 0) : kind === 'heal' ? Snd.fx('confirm') : Snd.chime();
+    Koma.show(kind === 'level' && Core.deny(S, 'level') === 'max' ? Lang.list('k_x')[0] : Koma.any({ boost: 'k_b', heal: 'k_h', level: 'k_l' }[kind]));
     S.rs.forEach(o => o.st !== 'gone' && pop('↑＋'[+(kind === 'heal')], o, -34)); Bank.deposit(); Run.save(); // 効いた文字すべてに印を出す
     hint(kind === 'level' ? msg('a_ul', S.lv[1], Lang.times(Core.GAIN[S.lv[1]])) : msg(kind === 'boost' ? 'u_nb' : 'u_nh'), 1.8); $('live').textContent = note;
   }
@@ -770,7 +774,7 @@ function startGame() {
   function goal() { const e = $('gt2'), t = msg('h_go'); e.textContent = t; pen.font = '400 100px ' + getComputedStyle(document.documentElement).getPropertyValue('--big'); e.style.fontSize = Math.min(mini ? 34 : Math.min(60, stage.clientHeight * .14), (mini ? $('at1').clientWidth - 116 : stage.clientWidth * .82) / pen.measureText(t).width * 100).toFixed(1) + 'px'; }
   $('sz').onclick = () => { mini = !mini; try { localStorage.setItem('pdca-mini', mini ? '1' : '0'); } catch {} place(); $('sz').blur(); };
   function reset(plus) {
-    cancelInput(); lead = 0; Ahead.of = Ahead.end = null;
+    cancelInput(); Koma.hide(); lead = 0; Ahead.of = Ahead.end = null;
     stage.querySelectorAll('.pop').forEach(e => e.remove());
     Bank.deposit(true); hold('');
     Snd.room(home ? 'home' : 'play'); hush(); S = Object.assign(Core.make(), plus); place(); Run.save(); Snd.fresh(); endT = -1; acc = 0; rate = 1; noteT = 0; shake = 0; drag = 0; view.reset();
@@ -788,7 +792,7 @@ function startGame() {
     if (home) { render(t, dt, raw); return; }
     if (spin) { // 事業拡大
       if (Snd.lost()) return hold(msg('hold1'));
-      Auto.tick(dt, t); Snd.play(4, Auto.fast() ? 14 : 8, Auto.fast()); render(t, dt, raw); return;
+      Auto.tick(dt, t); Snd.play(4, Auto.hot() ? 20 : Auto.fast() ? 14 : 8, Auto.fast() || Auto.hot()); render(t, dt, raw); return;
     }
     acc += dt * rate;
     while (acc >= Core.H) { acc -= Core.H; handle(Core.step(S)); }
@@ -923,13 +927,14 @@ function startGame() {
     const ends = () => s(['tl'], 'h_tl', msg('ff'), msg('sk')), help = () => [s(['hp'], 'h_re'), s(['sz'], 'h_sz')];
     return {
       play: () => [s(['home', 'snd', 'again'], 'h_top'), ...help(), board('h_bd'), s(['goal'], 'h_hint'), ends(), s(['sale'], 'h_sale'), s(['slots'], 'h_slot'), s(['pw'], 'h_pw')],
-      auto: () => [s(['home', 'snd', 'again'], 'h_topa'), ...help(), board('h_ba'), s(['al'], 'h_al'), s(['ah'], 'h_ah'), s(['as'], 'h_as'), s(['ae'], 'h_ae'), s(['aj'], 'h_aj'), s(['ap'], 'h_ap'), s(['av'], 'h_av')],
+      auto: () => [s(['home', 'snd', 'again'], 'h_topa'), ...help(), board('h_ba'), s(['al'], 'h_al'), s(['ah'], 'h_ah'), s(['as'], 'h_as'), s(['ae'], 'h_ae'), s(['aj'], 'h_aj'), s(['tapB'], 'h_an'), s(['bk'], 'h_bk'), s(['ap'], 'h_ap'), s(['av'], 'h_av')],
+      tap: () => [s(['tapB'], 'h_an'), s(['bk'], 'h_bk')],
       wear: () => [s(['ae'], 'h_w1'), { on: [$('ap').querySelector('[data-k=heal]')], text: msg('h_w2', msg('u_h')) }]
     };
   })();
   async function tour(name, again) { // again＝聞かずに、いつでも出す
     if (talking || Guide.on || !again && known.has(name)) return; talking = true; cancelInput(); if (!spin) ui(); render(performance.now()); Snd.room('home');
-    try { await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok))); if (again || await Guide.ask(msg('h_ask'), msg('h_yes'), msg('h_no'))) await Guide.open(TOUR[name], msg(again && name !== 'wear' ? 'hold' : name === 'wear' ? 'next' : 'go'), () => { fit(); render(performance.now()); }); }
+    try { await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok))); if (again || await Guide.ask(msg('h_ask'), msg('h_yes'), msg('h_no'))) await Guide.open(TOUR[name], msg(name === 'wear' ? 'next' : again && name !== 'tap' ? 'hold' : 'go'), () => { fit(); render(performance.now()); }); }
     finally { talking = false; if (!home) Snd.room('play'); }
     known.add(name); try { localStorage.setItem('pdca-guide2', [...known].join()); } catch {}
   }
@@ -947,9 +952,11 @@ function startGame() {
   }
   const replay = () => { $('trials').hidden = !Bank.fin(); $('toEnd').textContent = msg('m_end'); };
   $('toEnd').onclick = () => { $('qualitySettings').close(); replay(); finale(Bank.fin(), true); };
+  // はじめての人には全体の説明。前から遊んでいる人には、あとから加わったタップの説明だけ
+  async function coach() { if (!known.has('auto')) { await tour('auto'); known.add('tap'); try { localStorage.setItem('pdca-guide2', [...known].join()); } catch {} } else if (!known.has('tap') && Auto.calm()) tour('tap', true); }
   Auto.init({ finale, load: () => Bank.auto(), store: (d, send) => Bank.setAuto(d, send), active: () => spin && !held && !filming && !talking, talk: scene, guide: k => tour(k, true), cycle: board,
-    ask: () => Snd.fx('pass'), lap: c => Snd.say(c), cash: () => Snd.cash(), good: () => Snd.chime(), use: k => k === 'boost' ? Snd.fx('launch', 0) : k === 'heal' ? Snd.fx('confirm') : Snd.chime() });
-  $('toAuto').onclick = () => visit(() => { show(false, undefined, true); Auto.open(); board(); $('toAuto').blur(); tour('auto'); }, Auto.met);
+    ask: () => Snd.fx('pass'), lap: c => Snd.say(c), cash: () => Snd.cash(), beat: (i, just) => Snd.fx(just ? 'just' : 'beat', i), slip: big => Snd.fx(big ? 'break' : 'back'), good: () => Snd.chime(), use: k => k === 'boost' ? Snd.fx('launch', 0) : k === 'heal' ? Snd.fx('confirm') : Snd.chime() });
+  $('toAuto').onclick = () => visit(() => { show(false, undefined, true); Auto.open(); board(); $('toAuto').blur(); coach(); }, Auto.met);
   addEventListener('pagehide', () => { if (spin) Auto.close(); });
   $('go').onclick = () => { show(false); $('go').blur(); tour('play'); };
   $('home').onclick = $('toHome').onclick = () => show(true);
