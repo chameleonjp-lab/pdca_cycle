@@ -250,6 +250,29 @@ window.Movie = (() => {
     });
   }
 
+  /* 1本分の絵。design が 0 なら基本の動画、1〜20 は js/ideas.js・js/ideas2.js の構成。
+     { W, H, len, draw(x, t), clear } を返す。draw は canvas の大きさに合わせて描く */
+  function scene({ design = 0, shape, col, wave = 0 }, density = 1, lite = false) {
+    if (!design) {
+      const k = prepare(shape, col, lite, density); k.wave = wave;
+      return { len: wave + WAVE + BEAT * 3 + TAIL + REST, draw: (x, t) => draw(x, k, t), clear: () => clear(k) };
+    }
+    // 選んでいない色は空のまま渡し、案ごとの色を使う
+    const k = Ideas.setup(col.text, LET.map((_, i) => ({ word: col.own.word[i], edge: col.own.edge[i], side: col.side[i], shade: col.shade[i] })));
+    k.fine = lite ? 0 : 1; let mid = null; // 横長のときに、縦長の絵を1枚にまとめておく所
+    const tall = (x, t) => { const c = x.canvas; x.setTransform(c.width / Ideas.W, 0, 0, c.height / Ideas.H, 0, 0); Ideas.draw(x, design - 1, t, k); };
+    return {
+      len: Ideas.LEN, colors: k.K,
+      draw(x, t) {
+        t = Math.max(0, t) % Ideas.LEN; if (shape === 'tall') return tall(x, t);
+        const c = x.canvas, s = c.height / 720, w = Math.round(Ideas.MID * s); mid ||= document.createElement('canvas').getContext('2d', { alpha: false });
+        if (mid.canvas.width !== w) { mid.canvas.width = w; mid.canvas.height = c.height; }
+        tall(mid, t); x.setTransform(c.width / Ideas.WIDE, 0, 0, s, 0, 0); x.globalAlpha = 1; Ideas.wide(x, t, k); x.drawImage(mid.canvas, (Ideas.WIDE - Ideas.MID) / 2, 0, Ideas.MID, 720);
+      },
+      clear() { Ideas.clear(k); if (mid) mid.canvas.width = mid.canvas.height = 0; mid = null; }
+    };
+  }
+
   // 音も先に1本へまとめておく（録画中にずれたり途切れたりしない）
   async function track(o, voice, len, wave) {
     const sr = 44100, c = new o.OAC(1, Math.ceil(len * sr), sr);
@@ -271,18 +294,18 @@ window.Movie = (() => {
     return types.find(t => MediaRecorder.isTypeSupported(t));
   }
 
-  /* o = { canvas, shape, col, ac（押した瞬間に作った AudioContext）, OAC, parts, voice, speak, tick(0〜1), alive() } */
+  /* o = { canvas, design, shape, col, ac（押した瞬間に作った AudioContext）, OAC, parts, voice, speak, tick(0〜1), alive() } */
   async function record(o) {
     const output = outputs[o.quality] || outputs[720];
     const type = kind(o.quality); if (!type) throw new Error('unsupported');
-    const wave = VOICE + (o.voice ? o.voice.duration : 1) + .1, len = wave + WAVE + BEAT * 3 + TAIL + REST;
-    const sound = await track(o, o.voice, len, wave);
+    const wave = VOICE + (o.voice ? o.voice.duration : 1) + .1;
+    const sound = o.design ? await Ideas.sound(o.design - 1, o.OAC, { voice: o.voice }) : await track(o, o.voice, wave + WAVE + BEAT * 3 + TAIL + REST, wave);
     if (!o.alive()) return null;
-    const k = prepare(o.shape, o.col, false, output.density), cv = o.canvas, bits = [];
+    const k = scene({ ...o, wave }, output.density), len = k.len, cv = o.canvas, bits = [];
     let src, dest, pic, rec, timer, animation, cancel;
     try {
-      k.wave = wave; setOutput(cv, o.shape, output);
-      const x = cv.getContext('2d', { alpha: false }); draw(x, k, 0);
+      setOutput(cv, o.shape, output);
+      const x = cv.getContext('2d', { alpha: false }); k.draw(x, 0);
       dest = o.ac.createMediaStreamDestination();
       src = o.ac.createBufferSource(); src.buffer = sound; src.connect(dest); if (o.speak) src.connect(o.ac.destination);
       pic = cv.captureStream(30);
@@ -307,10 +330,10 @@ window.Movie = (() => {
             // 録画は毎秒30枚。高リフレッシュレート端末でも余分に描き直さない。
             const index = Math.floor(t * 30);
             if (index > lastFrame) {
-              draw(x,k,Math.max(0,Math.min(len,t))); o.tick(clamp(t/len));
+              k.draw(x,Math.max(0,Math.min(len,t))); o.tick(clamp(t/len));
               lastFrame = index;
             }
-            if (t < sound.duration + .16) animation = requestAnimationFrame(frame);
+            if (t < sound.duration + (o.design ? .06 : .16)) animation = requestAnimationFrame(frame);
             else { complete = true; rec.stop(); }
           } catch (e) { reject(e); }
         };
@@ -330,8 +353,13 @@ window.Movie = (() => {
       src?.disconnect();
       pic?.getTracks().forEach(t => t.stop());
       dest?.stream.getTracks().forEach(t => t.stop());
-      clear(k);
+      k.clear();
     }
+  }
+  // 動く見本。画面に見せるだけなので、480p より細かくしない
+  function live(cv, o, quality) {
+    const s = scene(o, 1, true), q = Number(quality) || 240; setOutput(cv, o.shape, outputs[Math.min(q, 480)] || outputs[480]);
+    const x = cv.getContext('2d', { alpha: false }); return { len: s.len, colors: s.colors, draw: t => s.draw(x, t), clear: s.clear };
   }
   // 作る前に見せる、できあがりの1枚
   function still(cv, shape, col, quality) {
@@ -342,22 +370,23 @@ window.Movie = (() => {
     } finally { clear(k); }
   }
   // 音声や録画機能がない端末でも、動画と同じ演出を一定の時間刻みで生成する。
-  async function gif({shape,col,tick,alive}) {
-    const k=prepare(shape,col), cv=document.createElement('canvas');
+  async function gif({design=0,shape,col,tick,alive}) {
+    const k=scene({design,shape,col,wave:VOICE+1.1}), cv=document.createElement('canvas');
     const width=shape==='tall' ? outputs.gif.height : outputs.gif.width;
     const height=shape==='tall' ? outputs.gif.width : outputs.gif.height;
     try {
       cv.width=width*3; cv.height=height*3;
       const x=cv.getContext('2d',{alpha:false,willReadFrequently:true});
-      k.wave=VOICE+1.1;
-      const seconds=k.wave+WAVE+BEAT*3+TAIL+REST;
+      const seconds=k.len;
       const render=t=>{
         // 動画冒頭の無音の白紙部分には完成形を見せ、投稿の先頭画像も読めるようにする。
-        draw(x,k,t < HIT[0] ? seconds+t : t);
+        k.draw(x,!design && t < HIT[0] ? seconds+t : t);
         return cv;
       };
-      return await PdcaGif.encode({width,height,col,render,seconds,alive,tick});
-    } finally { clear(k); cv.width=cv.height=0; }
+      // 20案は場面ごとに色が変わるので、色表の見本を1本の全体から取る
+      const own=design && {word:k.colors,shade:[],edge:[]}, shots=design ? Array.from({length:14},(_,i)=>(i+.4)/14) : undefined;
+      return await PdcaGif.encode({width,height,col:own || col,render,seconds,alive,tick,shots});
+    } finally { k.clear(); cv.width=cv.height=0; }
   }
-  return { draw, layout, prepare, clear, record, still, kind, gif, levels, autoQuality, SIZE };
+  return { draw, layout, prepare, clear, scene, record, still, live, kind, gif, levels, autoQuality, SIZE };
 })();
