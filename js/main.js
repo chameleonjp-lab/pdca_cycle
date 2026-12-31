@@ -21,13 +21,15 @@ const PRICE = 850;
 const ITEMS = [...CH.map((_, i) => ['f' + i, '#080808']), ...CH.map((_, i) => ['e' + i, '#ffffff']), ...CH.map((_, i) => ['s' + i, '#a6a6a6']), ['course', '#ffffff'], ['rimB', '#0c0c0c'], ['rimW', '#ffffff'], ['logo', '#ffffff'], ['disc', '#1b1b1b'], ['ring', '#ffffff']];
 const label = id => /^[fes]\d$/.test(id) ? msg('i' + id[0].toUpperCase(), CH[id[1]]) : msg(id);
 const Bank = (() => {
-  const KEY = 'pdca-save', d = { earn: 0, used: 0, own: {}, corp: null, auto: null }; let paint = () => {}, doc = null, timer = 0, busy = false, again = false;
+  const KEY = 'pdca-save', d = { earn: 0, used: 0, own: {}, corp: null, auto: null, fin: null }; let paint = () => {}, doc = null, timer = 0, busy = false, again = false;
+  const story = f => !!f && [f.t, f.time, f.cyc, f.bold, f.asks, f.part].every(v => Number.isFinite(v) && v >= 0) && f.bold <= f.asks;
   function merge(x) {
     if (!x || typeof x !== 'object') return;
     if (Number.isSafeInteger(x.earn) && x.earn > d.earn) d.earn = Math.floor(x.earn);
     if (Number.isSafeInteger(x.used) && x.used > d.used) d.used = x.used;
     if (Number.isSafeInteger(x.corp?.rev) && (!d.corp || x.corp.rev > d.corp.rev)) d.corp = JSON.parse(JSON.stringify(x.corp)); // 前にあった「会社をつくる」の記録。もう使わないが、消さずに残す
     if (Rule.valid(x.auto) && (!d.auto || x.auto.rev > d.auto.rev)) d.auto = JSON.parse(JSON.stringify(x.auto)); // 事業拡大の記録
+    if (story(x.fin) && (!d.fin || x.fin.t > d.fin.t)) d.fin = { ...x.fin }; // 最後に見たエンディングの結果。「最初から」にしても残す
     for (const [id] of ITEMS) { const o = x.own && x.own[id]; if (o && typeof o.c === 'string' && /^#[0-9a-f]{6}$/i.test(o.c) && Number.isFinite(o.t) && (!d.own[id] || o.t > d.own[id].t)) d.own[id] = { c: o.c, t: o.t }; }
   }
   try { merge(JSON.parse(localStorage.getItem(KEY))); } catch (e) {}
@@ -49,7 +51,7 @@ const Bank = (() => {
   return {
     left, cloud, onpaint(f) { paint = f; }, has: id => !!d.own[id], col: id => d.own[id] ? d.own[id].c : ITEMS.find(x => x[0] === id)[1],
     // 同じ売上を2度数えない。滑っている間は端末の中にだけ書き、通信は結果が出てからにする
-    met: () => !!(d.auto?.met || d.corp?.met), auto: () => d.auto, setAuto(c, send) { d.auto = c; send ? save() : keep(); },
+    met: () => !!(d.auto?.met || d.corp?.met), fin: () => d.fin, ended(e) { const f = { t: Date.now(), time: e.time, cyc: e.cyc, bold: e.bold, asks: e.asks, part: e.part }; if (story(f)) { d.fin = f; save(); } }, auto: () => d.auto, setAuto(c, send) { d.auto = c; send ? save() : keep(); },
     deposit(send) { const v = S.sales - (S.banked || 0), u = S.spent - (S.paid || 0); if (v > 0 || u > 0) { S.banked = S.sales; S.paid = S.spent; d.earn += v; d.used += u; later = true; keep(); } if (send && later) { later = false; save(); } },
     buy(id) { if (d.own[id] || left() < PRICE) return false; d.own[id] = { c: this.col(id), t: Date.now() }; save(200); paint(); return true; },
     set(id, c) { if (!d.own[id]) return; d.own[id] = { c, t: Date.now() }; save(); paint(); }
@@ -934,15 +936,17 @@ function startGame() {
   $('hp').onclick = () => { $('hp').blur(); if (!held) tour(spin ? 'auto' : 'play', true); };
   /* ----- PDCAで事業拡大 ----- */
   /* ----- 上場の式典 ----- 開いたときに部品を読み込み、その間はゲームを止める */
-  async function finale(stat) {
+  async function finale(stat, peek) { // peek＝「設定」の「エンディングを見る」から見返す
     if (filming) return; const fetch1 = src => new Promise((ok, ng) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => { s.remove(); ng(new Error(src)); }; document.head.append(s); });
-    const leave = to => { Ending.close(); filming = false; if (to) return show(true); reset(); fit(); board(); $('av').focus({ preventScroll: true }); };
-    filming = true;
+    const leave = to => { Ending.close(); filming = false; if (peek) { Snd.room('home'); return $('settingsOpen').focus({ preventScroll: true }); } if (to) return show(true); reset(); fit(); board(); $('av').focus({ preventScroll: true }); };
+    filming = true; $('eg').hidden = !!peek;
     try {
       if (!window.CERE) await fetch1('data/ending.js'); if (!window.HAND) await fetch1('data/hand.js'); if (!window.Ending) await fetch1('js/ending.js');
-      $('eg').onclick = () => leave(false); $('eh').onclick = () => leave(true); await Ending.open({ stat, snd: Snd, game: lend });
-    } catch (e) { console.warn('ending', e); filming = false; $('end').hidden = true; Snd.room('play'); $('am').textContent = msg('m_err'); }
+      $('eg').onclick = () => leave(false); $('eh').onclick = () => leave(true); await Ending.open({ stat, snd: Snd, game: lend }); if (!peek) { Bank.ended(stat); replay(); }
+    } catch (e) { console.warn('ending', e); filming = false; $('end').hidden = true; if (peek) { $('toEnd').textContent = msg('m_err'); return $('qualitySettings').showModal(); } Snd.room('play'); $('am').textContent = msg('m_err'); }
   }
+  const replay = () => { $('trials').hidden = !Bank.fin(); $('toEnd').textContent = msg('m_end'); };
+  $('toEnd').onclick = () => { $('qualitySettings').close(); replay(); finale(Bank.fin(), true); };
   Auto.init({ finale, load: () => Bank.auto(), store: (d, send) => Bank.setAuto(d, send), active: () => spin && !held && !filming && !talking, talk: scene, guide: k => tour(k, true), cycle: board,
     ask: () => Snd.fx('pass'), lap: c => Snd.say(c), cash: () => Snd.cash(), good: () => Snd.chime(), use: k => k === 'boost' ? Snd.fx('launch', 0) : k === 'heal' ? Snd.fx('confirm') : Snd.chime() });
   $('toAuto').onclick = () => visit(() => { show(false, undefined, true); Auto.open(); board(); $('toAuto').blur(); tour('auto'); }, Auto.met);
@@ -1017,7 +1021,7 @@ function startGame() {
     syncQuality();
     try { localStorage.setItem(QUALITY_KEY, JSON.stringify(quality)); } catch {}
   }
-  $('settingsOpen').onclick = () => $('qualitySettings').showModal(); $('toHow').onclick = () => $('how').showModal();
+  $('settingsOpen').onclick = () => { replay(); $('qualitySettings').showModal(); }; $('toHow').onclick = () => $('how').showModal();
   $('gameQuality').onchange = e => {
     setQuality('game', e.target.value);
     fit(); render(performance.now());
