@@ -58,7 +58,7 @@ noscript{color:white;position:fixed;top:0;z-index:30}
 </section>
 <section id="mv" aria-label="動画をつくる" data-a="movie" hidden>
   <div class="bar"><h2 data-t="movie">動画をつくる</h2><button id="mvBack">単語を選ぶ</button><button id="mvHome" data-t="home">ホーム</button></div>
-  <div id="box"><canvas id="mcv" role="img" aria-label="動画の画面" data-a="movie"></canvas><video id="mvd" controls playsinline hidden></video></div>
+  <div id="box"><canvas id="mcv" role="img" aria-label="動画の画面" data-a="movie"></canvas><img id="gifPreview" alt="Gif" hidden><video id="mvd" controls playsinline hidden></video></div>
   <div id="pk">
     <div id="wl"></div>
     <button id="nx" data-t="next">次へ</button>
@@ -75,9 +75,9 @@ noscript{color:white;position:fixed;top:0;z-index:30}
     <p id="mt" role="status"></p>
     <div id="mp"><s id="mb"></s></div>
     <div class="row" id="shape"><button id="s-wide" aria-pressed="true" data-t="wide">横長</button><button id="s-tall" aria-pressed="false" data-t="tall">縦長</button></div>
-    <label class="quality" id="exportRow"><span data-t="videoQuality">保存する動画の画質</span>
-      <select id="exportQuality"><option value="480">480p</option><option value="720" selected>720p</option><option value="1080">1080p</option></select>
-    </label>
+    <div class="quality" id="exportRow"><span id="exportQualityLabel" data-t="videoQuality">保存する動画の画質</span>
+      <button type="button" class="formatButton" id="exportQuality" aria-haspopup="dialog" aria-controls="formats" aria-labelledby="exportQualityLabel exportQuality">720p</button>
+    </div>
     <button id="mk" data-t="movie">動画をつくる</button>
     <div class="row" id="after" hidden><button id="sv2" data-t="share">共有する</button><button id="rm" data-t="redo">消して作り直す</button></div>
   </div>
@@ -104,10 +104,18 @@ noscript{color:white;position:fixed;top:0;z-index:30}
       <option value="high" data-t="qHigh">高</option>
     </select>
   </label>
-  <label class="quality"><span data-t="videoQuality">保存する動画の画質</span>
-    <select id="videoQuality"><option value="480">480p</option><option value="720" selected>720p</option><option value="1080">1080p</option></select>
-  </label>
+  <div class="quality"><span id="videoQualityLabel" data-t="videoQuality">保存する動画の画質</span>
+    <button type="button" class="formatButton" id="videoQuality" aria-haspopup="dialog" aria-controls="formats" aria-labelledby="videoQualityLabel videoQuality">720p</button>
+  </div>
   <form method="dialog"><button id="settingsDone" data-t="close">閉じる</button></form>
+</dialog>
+
+<dialog id="formats" aria-labelledby="formatTitle">
+  <div class="formatHead">
+    <h2 id="formatTitle" data-t="videoQuality">保存する動画の画質</h2>
+    <form method="dialog"><button type="submit" aria-label="閉じる" data-a="close" id="formatClose">×</button></form>
+  </div>
+  <div id="formatList"></div>
 </dialog>
 
 <section id="boot" role="status" aria-labelledby="phase">
@@ -170,13 +178,13 @@ noscript{color:white;position:fixed;top:0;z-index:30}
   }
   // ファイルは並行で取得。依存するスクリプトは一覧の順に実行する。
   const files = ['css/style.css', 'data/lang.js', 'js/core.js', 'data/voice.js',
-    'js/tune.js', 'js/gripe.js', 'js/comment.js', 'js/i18n.js', 'js/movie.js',
+    'js/tune.js', 'js/gripe.js', 'js/comment.js', 'js/i18n.js', 'js/gif.js', 'js/movie.js',
     'data/words.js', 'data/lines.js', 'vendor/three.min.js', 'js/flat.js', 'js/main.js'];
   let count = 0;
   function load(path) {
     return new Promise((ok, reject) => {
       const css = path.endsWith('.css'), el = document.createElement(css ? 'link' : 'script');
-      const url = path + '?v=4';
+      const url = path + '?v=5';
       if (css) { el.rel = 'stylesheet'; el.href = url; }
       else { el.async = false; el.src = url; }
       el.onload = () => { progress(60 * ++count / files.length); ok(); };
@@ -195,7 +203,7 @@ noscript{color:white;position:fixed;top:0;z-index:30}
     try { await Promise.all(files.map(load)); }
     finally { removeEventListener('error', duringLoad); }
     if (stopped) return;
-    if (!window.LINES || !window.Movie?.record || !window.PDCA_WORDS || typeof comment !== 'function' ||
+    if (!window.LINES || !window.Movie?.record || !window.PdcaGif?.encode || !window.PDCA_WORDS || typeof comment !== 'function' ||
         typeof GRIPE === 'undefined' || typeof createFlatView !== 'function') throw new Error('Incomplete game data');
     phase.textContent = msg('load');
     // 60〜90%は音声のデコードと曲の準備、最後の10%はコースと初回描画。

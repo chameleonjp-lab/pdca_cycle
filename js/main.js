@@ -7,21 +7,6 @@ let S = Core.make(), home = true;
 // 画質はこの端末の設定。ゲームの進行状況や貯金と別に保存する。
 const QUALITY_KEY = 'pdca-quality-v1';
 const quality = { game:'auto', video:'720' };
-try {
-  const saved = JSON.parse(localStorage.getItem(QUALITY_KEY));
-  for (const key of Object.keys(quality)) {
-    if ([...$(key + 'Quality').options].some(opt => opt.value === saved?.[key])) quality[key] = saved[key];
-  }
-} catch {}
-function syncQuality() {
-  $('gameQuality').value = quality.game;
-  $('videoQuality').value = $('exportQuality').value = quality.video;
-}
-function setQuality(key, value) {
-  quality[key] = value;
-  syncQuality();
-  try { localStorage.setItem(QUALITY_KEY, JSON.stringify(quality)); } catch {}
-}
 function pixelRatio(w, h) {
   const auto = Math.min(devicePixelRatio || 1, 2);
   const ratio = {auto, low:1, normal:1.5, high:3}[quality.game];
@@ -782,17 +767,73 @@ function startGame() {
     const n = $('b-' + id); n.focus({ preventScroll: true }); if (openId) n.closest('li').scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
   };
   $('items').oninput = e => { const i = +e.target.id.slice(2); mix[i] = +e.target.value; Bank.set(openId, hex(...mix)); tone(); };
-  syncQuality();
+  // 必須ファイルがそろってから選択肢を作る。
+  const formats = ['gif', ...Movie.levels, 'auto'];
+  const outputQuality = () => quality.video === 'auto' ? Movie.autoQuality() : quality.video;
+  const formatLabel = value => value === 'gif' ? 'Gif' :
+    value === 'auto' ? msg('qAuto') + ' (' + Movie.autoQuality() + 'p)' : value + 'p';
+  for (const value of formats) {
+    const button = document.createElement('button');
+    button.type = 'button'; button.value = value;
+    $('formatList').append(button);
+  }
+  try {
+    const saved = JSON.parse(localStorage.getItem(QUALITY_KEY));
+    if ([...$('gameQuality').options].some(opt => opt.value === saved?.game)) quality.game = saved.game;
+    if (formats.includes(saved?.video)) quality.video = saved.video;
+  } catch {}
+  function syncQuality() {
+    $('gameQuality').value = quality.game;
+    for (const id of ['videoQuality','exportQuality']) {
+      $(id).value = quality.video;
+      $(id).textContent = formatLabel(quality.video);
+    }
+    for (const button of $('formatList').children) {
+      button.textContent = formatLabel(button.value);
+      button.setAttribute('aria-pressed', button.value === quality.video);
+    }
+  }
+  function setQuality(key, value) {
+    quality[key] = value;
+    syncQuality();
+    try { localStorage.setItem(QUALITY_KEY, JSON.stringify(quality)); } catch {}
+  }
   $('settingsOpen').onclick = () => $('qualitySettings').showModal();
   $('gameQuality').onchange = e => {
     setQuality('game', e.target.value);
     fit(); render(performance.now());
   };
-  $('videoQuality').onchange = e => setQuality('video', e.target.value);
-  $('exportQuality').onchange = e => {
-    setQuality('video', e.target.value);
+  // どちらから開いても同じ順序で、先頭から表示する。
+  $('videoQuality').onclick = $('exportQuality').onclick = () => {
+    $('formats').showModal();
+    $('formats').scrollTop = 0;
+  };
+  $('formats').onclick = e => {
+    if (e.target !== $('formats')) return;
+    const rect = e.target.getBoundingClientRect();
+    if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)
+      $('formats').close();
+  };
+  $('formatList').onclick = e => {
+    const button = e.target.closest('button');
+    if (!button || !formats.includes(button.value)) return;
+    setQuality('video', button.value);
+    $('formats').close();
     if (filming && !busy && !film) stand();
   };
+  $('formatList').onkeydown = e => {
+    const list = $('formatList');
+    const next = { ArrowUp:e.target.previousElementSibling, ArrowDown:e.target.nextElementSibling,
+      Home:list.firstElementChild, End:list.lastElementChild }[e.key];
+    if (next) { e.preventDefault(); next.focus(); }
+  };
+  let auto = Movie.autoQuality();
+  addEventListener('resize', () => {
+    if (auto === Movie.autoQuality()) return;
+    auto = Movie.autoQuality();
+    syncQuality();
+    if (filming && !busy && !film && quality.video === 'auto') stand();
+  });
   $('toShop').onclick = () => { openId = null; shop(); document.body.classList.add('shop'); $('items').scrollTop = 0; fit(); };
   $('shopHome').onclick = () => { document.body.classList.remove('shop'); fit(); };
   Bank.onpaint(() => { view.paint(); if (document.body.classList.contains('shop')) cash('mn', 'mu', Bank.left()); });
@@ -811,7 +852,7 @@ function startGame() {
   const tcol = k => { const i = Math.max(0, tw); return inks[k][i] || Bank.col('s' + i); };
   function dye(c) { // 選んだ文字（全部なら4つとも）の色を変えて、見本を描き直す
     CH.forEach((_, i) => { if (tw < 0 || tw === i) inks[tk][i] = c; }); try { localStorage.setItem('pdca-movie', JSON.stringify(inks)); } catch (e) {}
-    tshow(); if (!soon) soon = requestAnimationFrame(() => { soon = 0; if (filming && !busy && !film && window.Movie) Movie.still($('mcv'), shape, colors(), quality.video); });
+    tshow(); if (!soon) soon = requestAnimationFrame(() => { soon = 0; if (filming && !busy && !film && window.Movie) Movie.still($('mcv'), shape, colors(), outputQuality()); });
   }
   function tshow() {
     [...$('tw').children].forEach(b => b.setAttribute('aria-pressed', +b.dataset.w === tw));
@@ -826,14 +867,17 @@ function startGame() {
   // 使い終わったら、動画・絵・音を全部手放して軽くする（貯金と買った色は消さない）
   function purge() {
     job++; const v = $('mvd'), c = $('mcv'); v.pause(); v.removeAttribute('src'); v.removeAttribute('poster'); v.load(); v.hidden = true;
+    $('gifPreview').hidden = true; $('gifPreview').removeAttribute('src');
     if (film) URL.revokeObjectURL(film.url); film = null; c.width = c.height = 0; Snd.tidy(); view.release?.();
   }
   function stand(text) { // 作る前の画面
     $('after').hidden = true; $('mk').hidden = $('exportRow').hidden = $('shape').hidden = false; $('mk').disabled = false; $('mb').style.transform = ''; $('mcv').hidden = false;
-    Movie.still($('mcv'), shape, colors(), quality.video);
-    if (!Snd.supported || !Movie.kind(quality.video)) { $('mk').disabled = true; return say(msg('m1')); }
+    Movie.still($('mcv'), shape, colors(), outputQuality());
+    const gif = quality.video === 'gif';
+    $('mk').textContent = msg(gif ? 'gifMake' : 'movie');
+    if (!gif && (!Snd.supported || !Movie.kind(outputQuality()))) { $('mk').disabled = true; return say(msg('m1')); }
     $('mk').disabled = busy;
-    say(text || msg('m3'));
+    say(text || msg(gif ? 'gifHint' : 'm3'));
   }
   function deadline(task, ms) {
     let timeout;
@@ -842,22 +886,50 @@ function startGame() {
   }
   async function make() {
     if (busy || !filming || step !== 3 || film) return;
-    const A = window.AudioContext || window.webkitAudioContext, me = ++job;
-    let ac; busy = true; // 音は、押した瞬間に用意しないと鳴らない
-    $('mk').disabled = true; $('exportRow').hidden = $('shape').hidden = true; say(msg('m4'));
+    const me = ++job, output = outputQuality(), gif = output === 'gif';
+    let ac, cancelled = false;
+    busy = true;
+    const onHide = () => { if (document.hidden) cancelled = true; };
+    document.addEventListener('visibilitychange', onHide);
+    const params = {
+      canvas:$('mcv'), quality:output, shape, col:colors(),
+      tick:p => { if (job === me) $('mb').style.transform = 'scaleX(' + p + ')'; },
+      alive:() => job === me && !document.hidden && !cancelled
+    };
+    $('mk').disabled = true; $('exportRow').hidden = $('shape').hidden = true;
+    say(msg(gif ? 'gifBusy' : 'm4'));
     try {
-      ac = new A();
-      await deadline(ac.resume(), 5000);
-      const voice = await deadline(Snd.cycle(), 8000);
-      if (job !== me) return;
-      const r = await Movie.record({ canvas: $('mcv'), quality: quality.video, shape, col: colors(), ac, OAC: Tune.OAC, parts: Snd.parts, sr: Tune.SR, voice, speak: Snd.on, tick: p => { $('mb').style.transform = `scaleX(${p})`; }, alive: () => job === me && !document.hidden });
-      if (job === me && !r) stand(msg('m5'));
-      else if (r && job === me) {
-        film = { blob: r.blob, ext: r.ext, url: URL.createObjectURL(r.blob) }; $('mvd').poster = $('mcv').toDataURL('image/jpeg', .8); $('mcv').hidden = true; $('mcv').width = $('mcv').height = 0;
-        $('mvd').src = film.url; $('mvd').hidden = false; $('mk').hidden = true; $('after').hidden = false; $('sv2').disabled = false; say(msg(film.ext === 'mp4' ? 'm6' : 'm7'));
+      let result;
+      if (gif) {
+        result = await Movie.gif(params);
+      } else {
+        const A = window.AudioContext || window.webkitAudioContext;
+        ac = new A();
+        await deadline(ac.resume(), 5000);
+        const voice = await deadline(Snd.cycle(), 8000);
+        if (job !== me) return;
+        result = await Movie.record({...params, ac, OAC:Tune.OAC, parts:Snd.parts, sr:Tune.SR, voice, speak:Snd.on});
       }
-    } catch (e) { console.error(e); if (job === me) stand(msg('m8')); }
-    finally { busy = false; ac?.close().catch(() => {}); if (filming && !film) { if (job !== me) stand(); else $('mk').disabled = false; } }
+      if (job !== me) return;
+      if (!result || !params.alive()) return stand(msg('m5'));
+      const preview = $(gif ? 'gifPreview' : 'mvd');
+      if (!gif) preview.poster = $('mcv').toDataURL('image/jpeg', .8);
+      film = {...result, url:URL.createObjectURL(result.blob)};
+      preview.src = film.url; preview.hidden = false;
+      $('mcv').hidden = true; $('mcv').width = $('mcv').height = 0;
+      $('mk').hidden = true; $('after').hidden = false; $('sv2').disabled = false;
+      say(gif ? msg('gifReady', (film.blob.size/1e6).toFixed(2)) : msg(film.ext === 'mp4' ? 'm6' : 'm7'));
+    } catch (e) {
+      console.error(e);
+      if (job === me) stand(msg(gif ? 'gifError' : 'm8'));
+    } finally {
+      document.removeEventListener('visibilitychange', onHide);
+      busy = false; ac?.close().catch(() => {});
+      if (filming && !film) {
+        if (job !== me) stand();
+        else $('mk').disabled = !gif && (!Snd.supported || !Movie.kind(outputQuality()));
+      }
+    }
   }
   // 端末の共有画面を開く。ページから直接開けなければ、claude の保存を使う（iPhoneアプリでは、これが共有画面になる）
   let direct = true;
@@ -875,7 +947,7 @@ function startGame() {
     try { await send(f, `pdca-cycle.${f.ext}`); m = msg('m9'); }
     catch (e) {
       const c = e && e.code;
-      m = msg(c === 'declined' ? 'm10' : c === 'rate_limited' ? 'm11' : c === 'host_unavailable' ? 'm12' : 'm13');
+      m = msg(c === 'declined' ? (f.ext === 'gif' ? 'gifCancel' : 'm10') : c === 'rate_limited' ? 'm11' : c === 'host_unavailable' ? 'm12' : 'm13');
     }
     if (film === f) { $('sv2').disabled = false; say(m); } // 共有の画面を閉じてしまってもやり直せるように、動画はホームへ戻るまで残す
   }
@@ -916,6 +988,7 @@ function startGame() {
     if (w > m && m) h.style.fontSize = Math.floor(parseFloat(getComputedStyle(h).fontSize) * m / w) + 'px';
   }
   function relang() {
+    syncQuality();
     $('snd').setAttribute('aria-pressed', Snd.on);
     $('snd').textContent = msg(Snd.on ? 'on' : 'off'); $('ru').textContent = Lang.unit(1); slot.forEach(e => e.u.textContent = Lang.ja ? '周' : '');
     $('vs').innerHTML = VS.map(([w, l]) => `<button id="v-${w}" aria-pressed="${w === Snd.who}">${msg(l)}</button>`).join('');
