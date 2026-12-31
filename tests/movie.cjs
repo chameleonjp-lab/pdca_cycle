@@ -111,7 +111,18 @@ async function make(design, shape, output) {
     const [w, h, sec, wave] = await p.evaluate(async () => { // 録画した音が、無音でも割れてもいないこと
       const a = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await (await fetch(mvd.src)).arrayBuffer()), y = a.getChannelData(0); let top = 0; for (const v of y) top = Math.max(top, Math.abs(v)); return [mvd.videoWidth, mvd.videoHeight, a.duration, top];
     });
-    assert(shape === 'tall' ? w < h : w > h); assert(sec > 7.8 && sec < 9, String(sec)); assert(wave > .1 && wave < .95, String(wave));
+    const [width, height] = {240:[426,240], 360:[640,360], 1080:[1920,1080]}[quality];
+    assert.deepEqual([w,h], shape === 'tall' ? [height,width] : [width,height]);
+    if (quality === '1080') {
+      // 音声だけが最後まで残り、映像が途中で止まった録画は見逃さない。
+      const last = await p.evaluate(() => new Promise(resolve => {
+        const timer = setTimeout(() => resolve(-1), 10000);
+        mvd.currentTime = 7.9;
+        mvd.requestVideoFrameCallback((_, f) => { clearTimeout(timer); resolve(f.mediaTime); });
+      }));
+      assert(last > 7.5, '1080p last frame: ' + last);
+    }
+    assert(sec > 7.8 && sec < 9, String(sec)); assert(wave > .1 && wave < .95, String(wave));
   }
   assert.equal(await p.evaluate(() => reads), 0); await p.click('#rm'); assert(await p.isVisible('#dz'));
   assert.equal(await p.inputValue('#ds'),String(design));
@@ -121,5 +132,5 @@ async function make(design, shape, output) {
 }
 (async () => {
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
-  try { await Promise.all([scenes(0), scenes(1), colors()]); await picker(); await make(12, 'tall', 'gif'); await make(5, 'tall', '360'); await make(17, 'wide', '240'); } finally { await browser.close(); }
+  try { await Promise.all([scenes(0), scenes(1), colors()]); await picker(); await make(12, 'tall', 'gif'); await make(5, 'tall', '360'); await make(17, 'wide', '240'); await make(4, 'tall', '1080'); } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });
