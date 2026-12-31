@@ -114,7 +114,7 @@ async function ready(p,view) {
 async function choose(p,where,value) {
   await p.click(where);
   const list = await p.locator('#formatList button').evaluateAll(nodes=>nodes.map(b=>b.textContent));
-  assert.deepEqual(list,['Gif','240p','360p','480p','720p','1080p','自動 (360p)']);
+  assert.deepEqual(list,['240p','360p','480p','720p','1080p','自動 (360p)']);
   assert.equal(await p.locator('#formatList [aria-pressed=true]').count(),1);
   await p.click('#formatList button[value="'+value+'"]');
   assert(!await p.isVisible('#formats'));
@@ -137,9 +137,21 @@ async function qualityChecks() {
   await p.click('#settingsDone');
   await p.reload(); await ready(p,'2d');
   assert.deepEqual(await settings(),['high','1080','1080']);
-  await p.click('#toMovie'); await p.click('#nx'); await p.click('#nx2');
+  await p.click('#toMovie');
   assert.deepEqual(await dims(),[1920,1080]);
-  for (const [value,w,h] of [['gif',256,144],['240',426,240],['360',640,360],
+  await choose(p,'#exportQuality','480');
+  assert.deepEqual(await dims(),[854,480]);
+  await p.selectOption('#w-0',{index:1});
+  await p.click('#nx');
+  await choose(p,'#exportQuality','360');
+  assert.deepEqual(await dims(),[640,360]);
+  await p.click('#mvBack');
+  assert.equal(await p.evaluate(()=>document.getElementById('w-0').selectedIndex),1);
+  await p.click('#nx');await p.click('#nx2');
+  assert.equal(await p.textContent('#exportQuality'),'360p');
+  for(const name of ['動画を作成','GIFを作成'])
+    assert(await p.getByRole('button',{name,exact:true}).isVisible());
+  for (const [value,w,h] of [['240',426,240],['360',640,360],
       ['480',854,480],['720',1280,720],['1080',1920,1080],['auto',640,360]]) {
     await choose(p,'#exportQuality',value);
     assert.deepEqual(await settings(),['high',value,value]);
@@ -157,6 +169,9 @@ async function qualityChecks() {
   await p.evaluate(()=>localStorage.setItem('pdca-quality-v1','{"game":"invalid","video":"0"}'));
   await p.reload(); await ready(p,'2d');
   assert.deepEqual(await settings(),['auto','720','720']);
+  await p.evaluate(()=>localStorage.setItem('pdca-quality-v1','{"game":"low","video":"gif"}'));
+  await p.reload();await ready(p,'2d');
+  assert.deepEqual(await settings(),['low','720','720']);
   assert.deepEqual(p.errors,[]);await p.close();
   console.log('quality settings, reload, invalid values and both preview orientations OK');
 }
@@ -260,8 +275,12 @@ async function soundChecks(){
   await tap('toMovie');await loops(0,0);
   await tap('nx');await tap('nx2');await choose(p,'#exportQuality','240');
   await tap('mk');
+  assert(await p.isHidden('#exportQuality') && await p.isHidden('#mkGif'));
   await p.waitForFunction(()=>!mvd.hidden&&mvd.readyState>0);
-  assert(await p.evaluate(()=>!mvd.error && mvd.duration>10));
+  assert(await p.evaluate(()=>!mvd.error && mvd.duration>10 && mvd.videoWidth===426 && gifPreview.hidden));
+  await tap('rm');
+  assert(await p.isEnabled('#mk') && await p.isEnabled('#mkGif'));
+  assert.equal(await p.textContent('#exportQuality'),'240p');
   await tap('mvHome');await loops(1,20);
   const data=await p.evaluate(()=>[audit.reads,audit.peaks,audit.shots]);
   assert.equal(data[0],0);
@@ -301,11 +320,12 @@ async function checks() {
   await p.click('#toMovie'); await p.click('#nx'); await p.click('#nx2');
   assert(await p.isDisabled('#mk'));assert.deepEqual(p.errors,[]);
   // 音声と動画録画が使えなくても、Gifだけは完成し、正しいファイルを共有できる。
-  await choose(p,'#exportQuality','gif');
-  await p.click('#mk');await p.click('#mvBack');
-  await p.click('#nx2');await p.waitForFunction(()=>!mk.disabled);
-  assert(!await p.isVisible('#gifPreview'));
-  await p.click('#mk');await p.waitForFunction(()=>gifPreview.naturalWidth===256 && !gifPreview.hidden,null,{timeout:90000});
+  await choose(p,'#exportQuality','480');
+  assert(await p.isDisabled('#mk') && await p.isEnabled('#mkGif'));
+  await p.click('#mkGif');await p.click('#mvBack');
+  await p.click('#nx2');await p.waitForFunction(()=>!mkGif.disabled);
+  assert(await p.isHidden('#gifPreview') && await p.isDisabled('#mk'));
+  await p.click('#mkGif');await p.waitForFunction(()=>gifPreview.naturalWidth===256 && !gifPreview.hidden,null,{timeout:90000});
   const info=await p.evaluate(async()=>{
     const blob=await (await fetch(gifPreview.src)).blob();
     const buf=new Uint8Array(await blob.arrayBuffer());
@@ -323,6 +343,10 @@ async function checks() {
   await p.click('#rm');
   assert(await p.isHidden('#gifPreview'));
   assert.equal(await p.getAttribute('#gifPreview','src'),null);
+  assert(await p.isDisabled('#mk') && await p.isEnabled('#mkGif'));
+  assert.deepEqual(await p.evaluate(()=>[exportQuality.value,mcv.width,mcv.height]),['480',854,480]);
+  await p.click('#mvHome');await p.click('#settingsOpen');
+  assert.equal(await p.textContent('#videoQuality'),'480p');
   assert.deepEqual(p.errors,[]);
   await p.close(); console.log('retry, silent Gif, cancel, loop, native share and cleanup OK');
   p=await page({gl:true,reject:'vendor/three.min.js',silent:true});

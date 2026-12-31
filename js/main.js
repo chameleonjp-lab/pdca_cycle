@@ -856,10 +856,9 @@ function startGame() {
   };
   $('items').oninput = e => { const i = +e.target.id.slice(2); mix[i] = +e.target.value; Bank.set(openId, hex(...mix)); tone(); };
   // 必須ファイルがそろってから選択肢を作る。
-  const formats = ['gif', ...Movie.levels, 'auto'];
+  const formats = [...Movie.levels, 'auto'];
   const outputQuality = () => quality.video === 'auto' ? Movie.autoQuality() : quality.video;
-  const formatLabel = value => value === 'gif' ? 'Gif' :
-    value === 'auto' ? msg('qAuto') + ' (' + Movie.autoQuality() + 'p)' : value + 'p';
+  const formatLabel = value => value === 'auto' ? msg('qAuto') + ' (' + Movie.autoQuality() + 'p)' : value + 'p';
   for (const value of formats) {
     const button = document.createElement('button');
     button.type = 'button'; button.value = value;
@@ -868,6 +867,7 @@ function startGame() {
   try {
     const saved = JSON.parse(localStorage.getItem(QUALITY_KEY));
     if ([...$('gameQuality').options].some(opt => opt.value === saved?.game)) quality.game = saved.game;
+    // 旧版の「gif」は画質ではないので、読み込まずに初期値の720pを使う。
     if (formats.includes(saved?.video)) quality.video = saved.video;
   } catch {}
   function syncQuality() {
@@ -929,7 +929,7 @@ function startGame() {
   /* ----- 動画をつくる ----- */
   let step = 1; // 動画の画面の段。1：単語、2：色、3：作る
   let filming = false, job = 0, film = null, shape = 'wide', turned = false, saver = null, busy = false;
-  const say = t => { $('mt').innerHTML = phrase(t); };
+  const say = t => { $('mt').innerHTML = t ? phrase(t) : ''; };
   const colors = () => ({ own: { word: inks.f, edge: inks.r }, word: inks.f.map(c => c || BASE.f), shade: CH.map((_, i) => Bank.col('s' + i)), side: inks.e, course: Bank.col('course'), rimB: Bank.col('rimB'), rimW: Bank.col('rimW'), edge: inks.r.map(c => c || BASE.r), text });
   // 動画の文字・側面・ふちの色。ショップとは別に持ち、買わなくても変えられる。
   // '' は選んでいない印。基本の動画では BASE の色（側面は影と同じ色）、20案では案ごとの色になる
@@ -988,23 +988,33 @@ function startGame() {
     $('gifPreview').hidden = true; $('gifPreview').removeAttribute('src');
     if (film) URL.revokeObjectURL(film.url); film = null; rest(); c.width = c.height = 0; Snd.tidy(); view.release?.();
   }
-  function stand(text) { // 作る前の画面
-    $('after').hidden = true; $('mk').hidden = $('exportRow').hidden = $('shape').hidden = $('dz').hidden = false; $('mk').disabled = false; $('mb').style.transform = ''; $('mcv').hidden = false;
+  function exportControls(editing) {
+    for (const id of ['dz','exportRow','shape','makeActions']) $(id).hidden = !editing;
+    $('mp').hidden = editing || !!film;
+    $('after').hidden = !film;
+  }
+  function enableExport() {
+    const video = Snd.supported && !!Movie.kind(outputQuality());
+    $('mk').disabled = busy || !video;
+    $('mkGif').disabled = busy;
+    return video;
+  }
+  function stand(text) {
+    exportControls(true);
+    $('mb').style.transform = ''; $('mcv').hidden = false;
     look(); pausing();
-    const gif = quality.video === 'gif';
-    $('mk').textContent = msg(gif ? 'gifMake' : 'movie');
-    if (!gif && (!Snd.supported || !Movie.kind(outputQuality()))) { $('mk').disabled = true; return say(msg('m1')); }
-    $('mk').disabled = busy;
-    say(text || (gif ? msg('gifHint') : msg('m3', design ? Ideas.LEN : 11)));
+    $('videoHint').textContent = msg('m3', design ? Ideas.LEN : 11);
+    const video = enableExport();
+    say(text || (video ? '' : msg('m1')));
   }
   function deadline(task, ms) {
     let timeout;
     const limit = new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('Movie preparation timeout')), ms); });
     return Promise.race([task,limit]).finally(() => clearTimeout(timeout));
   }
-  async function make() {
+  async function make(gif) {
     if (busy || !filming || step !== 3 || film) return;
-    const me = ++job, output = outputQuality(), gif = output === 'gif';
+    const me = ++job, output = outputQuality();
     let ac, cancelled = false;
     busy = true;
     const onHide = () => { if (document.hidden) cancelled = true; };
@@ -1014,7 +1024,9 @@ function startGame() {
       tick:p => { if (job === me) $('mb').style.transform = 'scaleX(' + p + ')'; },
       alive:() => job === me && !document.hidden && !cancelled
     };
-    rest(); pausing(); $('mk').disabled = true; $('exportRow').hidden = $('shape').hidden = $('dz').hidden = true;
+    rest(); pausing();
+    $('mk').disabled = $('mkGif').disabled = true;
+    exportControls(false);
     say(msg(gif ? 'gifBusy' : 'm4'));
     try {
       let result;
@@ -1035,7 +1047,7 @@ function startGame() {
       film = {...result, url:URL.createObjectURL(result.blob)};
       preview.src = film.url; preview.hidden = false;
       $('mcv').hidden = true; $('mcv').width = $('mcv').height = 0;
-      $('mk').hidden = true; $('after').hidden = false; $('sv2').disabled = false;
+      exportControls(false); $('sv2').disabled = false;
       say(gif ? msg('gifReady', (film.blob.size/1e6).toFixed(2)) : msg(film.ext === 'mp4' ? 'm6' : 'm7'));
     } catch (e) {
       console.error(e);
@@ -1045,7 +1057,7 @@ function startGame() {
       busy = false; ac?.close().catch(() => {});
       if (filming && !film) {
         if (job !== me) stand();
-        else { $('mk').disabled = !gif && (!Snd.supported || !Movie.kind(outputQuality())); pausing(); kick(); }
+        else { enableExport(); pausing(); kick(); }
       }
     }
   }
@@ -1096,7 +1108,9 @@ function startGame() {
   $('toMovie').onclick = () => { filming = true; begin(); if (!turned) facing(design ? 'tall' : 'wide'); Snd.tidy(); plans(); choose4(); learn(); go(1); $('mv').hidden = false; stand(); document.fonts?.load(`400 90px "Dela Gothic One"`, 'PlanDoCheckActionPDCA').then(() => { if (filming && !busy && !film) stand(); }, () => {}); };
   $('mvHome').onclick = () => { purge(); filming = false; $('mv').hidden = true; Snd.room('home'); };
   $('shape').onclick = e => { const b = e.target.closest('button'); if (!b) return; turned = true; facing(b.id.slice(2)); stand(); };
-  $('mk').onclick = make; $('sv2').onclick = keep; $('rm').onclick = () => { purge(); stand(); };
+  $('mk').onclick = () => make(false);
+  $('mkGif').onclick = () => make(true);
+  $('sv2').onclick = keep; $('rm').onclick = () => { purge(); stand(); };
   if (window.claude && window.claude.use) window.claude.use('downloads').then(d => { saver = d; }, () => {});
   Bank.cloud().catch(e => console.warn('save', e));
 
