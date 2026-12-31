@@ -37,6 +37,10 @@ h1 span{display:block;white-space:nowrap}
 button{font:700 15px/1 inherit;font-family:inherit;min-height:44px;padding:0 14px;border:2px solid var(--w);border-radius:6px;background:var(--k);color:var(--w);cursor:pointer;touch-action:manipulation;white-space:nowrap}
 button[aria-pressed=true]{background:var(--w);color:var(--k)}
 button:focus-visible{outline:3px solid var(--g);outline-offset:3px}
+/* スワイプ操作はゲームで扱い、各メニューの縦スクロールは残す。 */
+#stage,header,footer,canvas,#gifPreview{touch-action:none}
+canvas,img,video,a{-webkit-user-drag:none}
+button,a,select,input,video{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 #stage{position:relative;overflow:hidden}
 #stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 #hint{position:absolute;left:50%;bottom:58px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);text-align:center;font-weight:700;font-size:17px;line-height:1.4;margin:0;text-shadow:0 0 6px #000,0 0 6px #000;pointer-events:none}
@@ -213,7 +217,7 @@ body.shop{grid-template:minmax(0,1fr)/1fr 1fr}body.shop #stage{grid-area:1/1;hei
 #sale{flex-wrap:wrap}
 .say{max-width:calc(100% - 12px);white-space:normal;overflow-wrap:anywhere}
 #sheet{max-height:calc(100dvh - 32px);overscroll-behavior:contain}
-#tp,#pk,#mc{touch-action:pan-y}
+#menu,#tp,#pk,#mc{touch-action:pan-y;overscroll-behavior:contain}
 #mv .bar h2,.it span{overflow-wrap:anywhere}
 @media(min-height:561px){
  body.home:not(.shop){grid-template-rows:auto auto minmax(0,auto)}

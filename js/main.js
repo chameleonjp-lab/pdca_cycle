@@ -678,7 +678,11 @@ function startGame() {
     if (id !== null && el?.hasPointerCapture?.(id)) el.releasePointerCapture(id);
   }
   const free = e => !e.target.closest('button,a,input,select,label,#res,#shop,#mv,#hold');
+  // 2本指になったら最初の指の軌跡も捨てる。指を離したときに文字を流さない。
+  const cancelSwipe = () => { if (pid !== null) cancelInput(); };
+  addEventListener('gesturestart', cancelSwipe, true);
   addEventListener('pointerdown', e => {
+    if (e.pointerType === 'touch' && !e.isPrimary) return cancelSwipe();
     Snd.wake();
     if (!canLaunch() || holdT || pid !== null || !free(e) || e.button > 0 || !e.isPrimary) return;
     owner = e.target;
@@ -710,7 +714,6 @@ function startGame() {
   }
   addEventListener('pagehide', cancelInput);
   addEventListener('resize', cancelInput);
-  addEventListener('contextmenu', e => { if (free(e)) e.preventDefault(); });
   // キーボード：左の矢印キーを長く押すほど速い
   addEventListener('keydown', e => {
     if (!canLaunch() || pid !== null || e.code !== 'ArrowLeft') return;
