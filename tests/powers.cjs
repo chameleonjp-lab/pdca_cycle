@@ -1,0 +1,64 @@
+// 滑っている間に使う3つのボタン：料金・上限・効果、貯金、途中からの再開、スキップの答え合わせ
+const fs=require('fs'),path=require('path'),assert=require('assert/strict'),{chromium}=require('playwright');
+const root=path.resolve(__dirname,'..');
+const Core=new Function(fs.readFileSync(root+'/js/core.js','utf8')+';return Core')();
+const copy=x=>JSON.parse(JSON.stringify(x)),end=S=>{S=copy(S);while(!S.over)Core.step(S);return S;};
+function ride(sec=22){const S=Core.make();let t=0,i=0;while(t<sec){while(i<4&&t>=[0,.9,1.9,2.8][i])Core.launch(S,[17,15,13,16][i++]);Core.step(S);t+=Core.H;}S.sales=900;S.lost=0;return S;}
+function rules(){
+  const S=ride(),n=()=>Core.net(S),all=f=>S.rs.forEach(f);
+  assert.equal(Core.deny(Core.make(),'boost'),'wait');
+  S.sales=9000;all(o=>o.give=o.take=0);
+  assert.equal(Core.deny(S,'heal'),'fine');assert(!Core.risk(S));
+  for(const cost of [100,300,500]){const v=S.rs.map(Core.speed),m=n();assert.equal(Core.use(S,'boost').cost,cost);assert.equal(m-n(),cost);all((o,i)=>assert(Core.speed(o)>v[i]||v[i]>=22));}
+  assert.equal(Core.deny(S,'boost'),'max');assert.equal(Core.use(S,'boost'),null);
+  for(const cost of [200,500]){all(o=>o.give=o.take=1);assert(Core.risk(S));assert.equal(Core.use(S,'heal').cost,cost);all(o=>assert.equal(o.give+o.take,0));}
+  S.rs[1].give=1;assert.equal(Core.deny(S,'heal'),'max');
+  assert.equal(Core.use(S,'level').cost,300);assert.deepEqual(S.lv,[1,1,1,1]);assert.equal(Core.use(S,'level').cost,600);assert.deepEqual(S.lv,[2,2,2,2]);assert.equal(Core.deny(S,'level'),'max');
+  const one=ride();one.rs[0].st='gone';one.rs[0].give=1;one.rs[1].give=1;const w=one.rs[0].w;Core.use(one,'boost');Core.use(one,'heal');assert.equal(one.rs[0].w,w);assert.equal(one.rs[0].give,1);assert.equal(one.rs[1].give,0); // 砕けた文字には効かない
+  const poor=ride();poor.sales=99;assert.equal(Core.deny(poor,'boost'),'money');assert.equal(Core.use(poor,'boost'),null);assert.equal(poor.spent,0);
+  const stop=ride();stop.rs[0].st='stop';stop.rs[0].w=0;Core.use(stop,'boost');assert.equal(stop.rs[0].st,'run');assert(Core.speed(stop.rs[0])>1.5);
+  assert.deepEqual(end(S),end(copy(S)));
+  for(const o of end(S).rs)assert(Number.isSafeInteger(o.laps));
+  console.log('rules ok');
+}
+(async()=>{
+  rules();
+  const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  const start=ride();start.rs[1].give=1;
+  const p=await b.newPage({viewport:{width:390,height:700},locale:'ja-JP'}),errors=[];p.on('pageerror',e=>errors.push(e.message));
+  await p.addInitScript(()=>localStorage.setItem('pdca-guide2','play,auto'));
+  await p.route('**/*',r=>{const u=new URL(r.request().url());if(u.origin!=='https://game.test')return r.abort();const f=path.resolve(root,'.'+(u.pathname==='/'?'/index.html':u.pathname));return fs.existsSync(f)?r.fulfill({path:f}):r.abort();});
+  await p.addInitScript(()=>{const k=sessionStorage.getItem('keep');if(k){sessionStorage.removeItem('keep');sessionStorage.setItem('pdca-run',k);}});
+  await p.addInitScript(st=>{if(!localStorage.first){localStorage.first='1';localStorage.setItem('pdca-save',JSON.stringify({earn:1000,own:{},corp:{rev:7,cash:5}}));sessionStorage.setItem('pdca-run',st);}},JSON.stringify({t:Date.now(),S:start}));
+  const run=()=>p.evaluate(()=>JSON.parse(sessionStorage.getItem('pdca-run')).S),bank=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('pdca-save')));
+  const enter=async()=>{await p.locator('#boot').waitFor({state:'detached',timeout:40000});await p.click('#hb');};
+  await p.goto('https://game.test/',{waitUntil:'domcontentloaded'});await enter();
+  const size=()=>p.evaluate(()=>document.getElementById('stage').clientHeight),h=await size();
+  // 貯金に入れたあとで使っても、使った分が戻らない
+  await p.evaluate(()=>dispatchEvent(new Event('pagehide')));
+  await p.click('[data-p=level]');assert.equal(await size(),h);
+  let s=await run();assert.equal(s.spent,300);assert.deepEqual(s.lv,[1,1,1,1]);
+  await p.click('[data-p=heal]');s=await run();assert.equal(s.spent,500);assert.equal(s.heal,1);
+  let k=await bank();assert.equal(k.earn-1000,s.sales);assert.equal(k.used,500);assert.deepEqual(k.corp,{rev:7,cash:5}); // 前の「会社をつくる」の記録は、消えずに残る
+  // 途中で読み直しても、回数・レベル・貯金が残る
+  await p.reload({waitUntil:'domcontentloaded'});await enter();s=await run();assert.equal(s.spent,500);assert.deepEqual(s.lv,[1,1,1,1]);
+  // 使ったあとのスキップは、最後まで待った結果と同じ
+  await p.waitForFunction(()=>!document.getElementById('sk').disabled);
+  if(await p.isEnabled('[data-p=boost]'))await p.click('[data-p=boost]');
+  await p.waitForTimeout(100);await p.evaluate(()=>dispatchEvent(new Event('pagehide')));s=await run();const last=end(s);
+  await p.waitForFunction(()=>!document.getElementById('sk').disabled);await p.click('#sk');
+  const seen=await p.evaluate(()=>({laps:[...document.querySelectorAll('#rl .v')].map(e=>parseInt(e.textContent)),sales:+document.getElementById('rs').textContent.replace(/,/g,''),spent:document.getElementById('rx').textContent}));
+  assert.deepEqual(seen.laps,last.rs.map(o=>o.laps));assert.equal(seen.sales,last.sales);assert(seen.spent.includes(String(last.spent)));
+  k=await bank();assert.equal(k.earn-k.used,1000+last.sales-last.spent);
+  // やり直すと、すべて元に戻る。ホームに光る輪が残らない
+  await p.click('#retry');assert(await p.isDisabled('[data-p=boost]'));assert(await p.isVisible('#goal'));
+  assert.equal((await bank()).used,k.used);assert.deepEqual(errors,[]);
+  // 残り1文字か、Doが砕けたときだけ、スキップが点滅する
+  for(const [gone,want] of [[[],false],[[0],false],[[1],true],[[0,2,3],true]]){
+    const S=ride(9);S.sales=0;gone.forEach(i=>{S.rs[i].st='gone';S.rs[i].w=0;});
+    await p.evaluate(s=>{sessionStorage.setItem('keep',s);},JSON.stringify({t:Date.now(),S}));
+    await p.reload({waitUntil:'domcontentloaded'});await enter();await p.waitForFunction(()=>!document.getElementById('sk').disabled);
+    assert.equal(await p.evaluate(()=>document.getElementById('sk').classList.contains('call')),want,'点滅 '+gone);
+  }
+  await b.close();console.log('screen ok');
+})().catch(e=>{console.error(e);process.exit(1);});

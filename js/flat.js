@@ -1,5 +1,5 @@
 /* WebGLを開始・維持できない場合の表示。位置、接触、周回数は3Dと同じCoreから受け取る。 */
-function createFlatView({ pixelRatio, bank, letters, isHome, cycles }) {
+function createFlatView({ area, pixelRatio, bank, letters, isHome, cycles, bare = isHome }) {
   const canvas = document.createElement('canvas'), x = canvas.getContext('2d');
   const track = document.createElement('canvas'), bg = track.getContext('2d');
   const { R, r, TAU } = Core;
@@ -7,14 +7,13 @@ function createFlatView({ pixelRatio, bank, letters, isHome, cycles }) {
   let w, h, cx, cy, scale, tilt, dpr, dirty = true;
   const particles = [];
   function fit() {
-    const parent = document.getElementById('stage');
-    w = parent.clientWidth; h = parent.clientHeight;
+    ({ w, h } = area());
     if (!w || !h) return;
     dpr = pixelRatio(w,h);
     canvas.width = track.width = Math.round(w * dpr);
     canvas.height = track.height = Math.round(h * dpr);
     tilt = w > h ? .70 : .86;
-    const room = Math.max(32, h - (isHome() ? 0 : Math.min(h * .28, h < 300 ? 36 : 94)));
+    const room = Math.max(32, h - (bare() ? 0 : Math.min(h * .28, h < 300 ? 36 : 94)));
     scale = Math.min(w / 19, room / (18 * tilt + 2));
     cx = w / 2; cy = room / 2 + .3 * scale;
     dirty = true;
@@ -49,7 +48,7 @@ function createFlatView({ pixelRatio, bank, letters, isHome, cycles }) {
     g.font = '900 1.72px Arial,sans-serif';
     if (isHome()) g.fillText('PDCA',0,.12,5.9);
     else {
-      g.font = '900 2.6px Arial,sans-serif'; g.fillText(cycles(),0,-.35,5.5);
+      g.font = '900 2.6px Arial,sans-serif'; const n = cycles(); if (n !== '') g.fillText(n,0,-.35,5.5);
       g.font = '700 .79px sans-serif'; g.fillText(msg('cyc2'),0,1.45,5.45);
     }
     dirty = false;
@@ -58,16 +57,17 @@ function createFlatView({ pixelRatio, bank, letters, isHome, cycles }) {
     const [u, y, v] = Core.pos(o);
     return [cx + u * scale, cy + (v * tilt - y * .2 - height * .73) * scale];
   }
+  const col = (k, i) => i < 4 ? bank.col(k + i) : { s: '#777777', e: '#4a4a4a', f: '#b8b8b8' }[k]; // 5つ目は競合
   function letter(o, i) {
     const [u, v] = project(o);
     x.save(); x.translate(u, v); x.scale(scale, scale);
-    x.fillStyle = bank.col('s'+i); x.beginPath(); x.ellipse(.15,.12,1,.32,0,0,TAU); x.fill();
+    x.fillStyle = col('s',i); x.beginPath(); x.ellipse(.15,.12,1,.32,0,0,TAU); x.fill();
     x.rotate(Math.sin(o.th) * Math.sin(o.ph) * .4);
     x.font = '900 2.35px Arial,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'alphabetic';
     x.lineJoin = 'round'; x.lineWidth = .14; x.strokeStyle = '#101010';
-    x.strokeText(letters[i],.12,0); x.fillStyle = bank.col('e'+i); x.fillText(letters[i],.12,0);
+    x.strokeText(letters[i],.12,0); x.fillStyle = col('e',i); x.fillText(letters[i],.12,0);
     x.strokeStyle = '#fff'; x.lineWidth = .1; x.strokeText(letters[i],0,-.17);
-    x.fillStyle = bank.col('f'+i); x.fillText(letters[i],0,-.17);
+    x.fillStyle = col('f',i); x.fillText(letters[i],0,-.17);
     if (o.give || o.take) {
       x.beginPath(); x.moveTo(-.34,-1.68); x.lineTo(.12,-1.15); x.lineTo(-.18,-.94); x.lineTo(.25,-.35);
       x.strokeStyle = '#111'; x.lineWidth = .14; x.stroke(); x.strokeStyle = '#fff'; x.lineWidth = .07; x.stroke();

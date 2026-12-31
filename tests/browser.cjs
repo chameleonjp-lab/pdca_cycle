@@ -8,6 +8,7 @@ const origin = 'http://localhost/pdca_cycle/';
 let browser;
 async function page({gl=false, reject='', bad=false, silent=false, delay=false, audio=false}={}) {
   const p = await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true,locale:'ja-JP'});
+  await p.addInitScript(()=>localStorage.setItem('pdca-guide2','play,auto'));
   p.setDefaultTimeout(35000);
   p.errors = [];
   p.on('pageerror',e=>p.errors.push(e.message));
@@ -205,6 +206,7 @@ async function gestureChecks() {
   const list=await p.locator('#items').boundingBox();
   await swipe([140,list.y+list.height-35],[140,list.y+45]);
   await p.waitForFunction(()=>items.scrollTop>0);
+  await p.evaluate(()=>new Promise(ok=>{let y=-1,n=0;const f=()=>{n=items.scrollTop===y?n+1:0;y=items.scrollTop;n>12?ok():requestAnimationFrame(f)};f()})); // 流れている間のタッチは、止めるだけでボタンにならない
   await p.tap('#shopHome');
   await p.tap('#toMovie');await p.tap('#nx');
   const slider=p.locator('#t-0');
@@ -251,7 +253,7 @@ async function soundChecks(){
   await tap('homeSound');await loops(1,20);
   await tap('homeSound');await loops(0,0);
   await tap('homeSound');await loops(1,20);
-  await tap('v-kurono');await tap('v-nemoF');await tap('go');
+  await tap('settingsOpen');await tap('v-kurono');await tap('v-nemoF');await tap('settingsDone');await tap('go');
   await loops(0,0);
   const words=await p.evaluate(()=>audit.words);
   await p.waitForTimeout(800);

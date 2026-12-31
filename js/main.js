@@ -15,16 +15,19 @@ function pixelRatio(w, h) {
 }
 
 /* ----- 貯金と、買った色 -----
-   earn＝これまでに稼いだ合計（万円）、own＝買ったもの {id:{c:色, t:変えた時刻}}。残りは「合計 − 買った数×値段」で出す。
+   earn＝これまでに稼いだ合計（万円）、used＝遊んでいる間のボタンに使った合計、own＝買ったもの {id:{c:色, t:変えた時刻}}。残りは「合計 − ボタン − 買った数×値段」で出す。earn と used は増えるだけにする。
    この形なら、端末の中と、ログインした人専用の保存場所（db）のどちらが古くても、大きいほう・新しいほうを合わせるだけで済む */
 const PRICE = 850;
 const ITEMS = [...CH.map((_, i) => ['f' + i, '#080808']), ...CH.map((_, i) => ['e' + i, '#ffffff']), ...CH.map((_, i) => ['s' + i, '#a6a6a6']), ['course', '#ffffff'], ['rimB', '#0c0c0c'], ['rimW', '#ffffff'], ['logo', '#ffffff'], ['disc', '#1b1b1b'], ['ring', '#ffffff']];
 const label = id => /^[fes]\d$/.test(id) ? msg('i' + id[0].toUpperCase(), CH[id[1]]) : msg(id);
 const Bank = (() => {
-  const KEY = 'pdca-save', d = { earn: 0, own: {} }; let paint = () => {}, doc = null, timer = 0, busy = false, again = false;
+  const KEY = 'pdca-save', d = { earn: 0, used: 0, own: {}, corp: null, auto: null }; let paint = () => {}, doc = null, timer = 0, busy = false, again = false;
   function merge(x) {
     if (!x || typeof x !== 'object') return;
     if (Number.isSafeInteger(x.earn) && x.earn > d.earn) d.earn = Math.floor(x.earn);
+    if (Number.isSafeInteger(x.used) && x.used > d.used) d.used = x.used;
+    if (Number.isSafeInteger(x.corp?.rev) && (!d.corp || x.corp.rev > d.corp.rev)) d.corp = JSON.parse(JSON.stringify(x.corp)); // 前にあった「会社をつくる」の記録。もう使わないが、消さずに残す
+    if (Rule.valid(x.auto) && (!d.auto || x.auto.rev > d.auto.rev)) d.auto = JSON.parse(JSON.stringify(x.auto)); // 事業拡大の記録
     for (const [id] of ITEMS) { const o = x.own && x.own[id]; if (o && typeof o.c === 'string' && /^#[0-9a-f]{6}$/i.test(o.c) && Number.isFinite(o.t) && (!d.own[id] || o.t > d.own[id].t)) d.own[id] = { c: o.c, t: o.t }; }
   }
   try { merge(JSON.parse(localStorage.getItem(KEY))); } catch (e) {}
@@ -42,11 +45,12 @@ const Bank = (() => {
     const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]); const id = db && user && await user.id(); if (!id) return;
     doc = db.doc(`data/users/${id}/save`); await push(); keep(); paint();
   }
-  const left = () => Math.max(0, d.earn - PRICE * Object.keys(d.own).length);
+  const left = () => Math.max(0, d.earn - d.used - PRICE * Object.keys(d.own).length);
   return {
     left, cloud, onpaint(f) { paint = f; }, has: id => !!d.own[id], col: id => d.own[id] ? d.own[id].c : ITEMS.find(x => x[0] === id)[1],
     // 同じ売上を2度数えない。滑っている間は端末の中にだけ書き、通信は結果が出てからにする
-    deposit(send) { const v = S.sales - (S.banked || 0); if (v > 0) { S.banked = S.sales; d.earn += v; later = true; keep(); } if (send && later) { later = false; save(); } },
+    met: () => !!(d.auto?.met || d.corp?.met), auto: () => d.auto, setAuto(c, send) { d.auto = c; send ? save() : keep(); },
+    deposit(send) { const v = S.sales - (S.banked || 0), u = S.spent - (S.paid || 0); if (v > 0 || u > 0) { S.banked = S.sales; S.paid = S.spent; d.earn += v; d.used += u; later = true; keep(); } if (send && later) { later = false; save(); } },
     buy(id) { if (d.own[id] || left() < PRICE) return false; d.own[id] = { c: this.col(id), t: Date.now() }; save(200); paint(); return true; },
     set(id, c) { if (!d.own[id]) return; d.own[id] = { c, t: Date.now() }; save(); paint(); }
   };
@@ -54,10 +58,10 @@ const Bank = (() => {
 /* ----- 途中の記録 -----
    端末がページを読み直しても続きから遊べるように、滑っている間は1秒ごとに今の状態を控える */
 function validRun(s) {
-  if (!s || s.ver !== 5 || !Array.isArray(s.rs) || !s.rs.length || s.rs.length > 4 ||
+  if (!s || s.ver !== 7 || !Array.isArray(s.rs) || !s.rs.length || s.rs.length > 4 ||
       s.next !== s.rs.length || typeof s.over !== 'boolean' ||
-      ![s.sales, s.lost, s.banked ?? 0].every(n => Number.isSafeInteger(n) && n >= 0) ||
-      (s.banked ?? 0) > s.sales || !s.touch || !s.flip ||
+      ![s.sales, s.lost, s.spent, s.boost, s.heal, s.fix, s.banked ?? 0, s.paid ?? 0].every(n => Number.isSafeInteger(n) && n >= 0) ||
+      (s.banked ?? 0) > s.sales || s.spent > s.sales || (s.paid ?? 0) > s.spent || !Array.isArray(s.lv) || s.lv.length !== 4 || !s.lv.every(n => [0, 1, 2].includes(n)) || !s.touch || !s.flip ||
       typeof s.touch !== 'object' || typeof s.flip !== 'object') return false;
   if (Object.keys(s.flip).some(k => !['1>0','2>0','2>1','3>0','3>1','3>2'].includes(k))) return false;
   return s.rs.every((o,i) => o && o.c === i && ['stop','run','gone'].includes(o.st) &&
@@ -195,6 +199,10 @@ const Snd = (() => {
     reactionEnd = ac.currentTime + .04 + b.duration;
     voice(b,yell,.84,.04);
   }
+  // 会話の声。前のセリフは消してから、次を鳴らす。用意しているあいだにページが進んだら鳴らさない
+  let line = [], turn = 0;
+  function quiet() { turn++; line.forEach(fadeVoice); line = []; }
+  async function talk(code, delay) { quiet(); if (!out || !on) return; const my = turn, o = out, b = await decode(ac, code); if (my === turn && o === out) voice(b, line, .95, delay); }
   function shut() { yell.forEach(fadeVoice); yell = []; }
   function pick(w) {
     who = w;
@@ -226,7 +234,7 @@ const Snd = (() => {
   }
   function lost() { if (!supported || !on || told > 1 || document.hidden || !(stuck || !ac && Tune.OAC)) return false; told++; return true; }
   return {
-    prepare, supported, lost, fresh() { told=0; }, wake, say, crash, shut, play, room, pick, fx,
+    prepare, supported, talk, quiet, lost, fresh() { told=0; }, wake, say, crash, shut, play, room, pick, fx,
     cash() { fx('cash',0,.06); }, chime() { fx('cycle',0,.23); },
     // 最後の衝突で全員が砕けた場合も、語尾まで鳴らしてから結果に切り替える。
     get reactionLeft() { return ac && yell.length ? Math.max(0,reactionEnd - ac.currentTime) : 0; },
@@ -234,7 +242,14 @@ const Snd = (() => {
     get who() { return who; }, get on() { return on; }, get started() { return !!ac; },
     get parts() { return parts.slice(); },
     cycle() { return decode(new Tune.OAC(1,1,Tune.SR),VOICE[who].L); },
-    tidy() { room('movie'); },
+    tidy() { room('movie'); }, room, decode: code => decode(new Tune.OAC(1,1,Tune.SR), code),
+    // 分けて作った音 [{at, buf}] を、from 秒目からつなげて流す（上場の式典）
+    reel(list, from) {
+      if (!on || !ac || !list) return null;
+      const g = ac.createGain(), t = ac.currentTime + .06; g.connect(master);
+      const all = list.filter(e => e.at + e.buf.duration > from).map(e => { const s = ac.createBufferSource(); s.buffer = e.buf; s.connect(g); s.start(t + Math.max(0, e.at - from), Math.max(0, from - e.at)); return s; });
+      return { at: () => ac.currentTime - t + from, live: () => ac.state === 'running', stop() { g.gain.setTargetAtTime(0, ac.currentTime, .012); all.forEach(s => s.stop(ac.currentTime + .09)); setTimeout(() => g.disconnect(), 200); } };
+    },
     toggle() { on = !on; if (on) wake(); else stop(); return on; },
     pause(p) {
       preview++;
@@ -247,11 +262,24 @@ const Snd = (() => {
 })();
 
 /* ----- 画面の部品 ----- */
-$('slots').innerHTML = CH.map((c, i) => `<li><b>${c}</b><span class="n"><span>0</span><small></small></span><p></p><u><s></s></u></li>`).join('');
-const slot = [...$('slots').children].map(li => ({ li, n: li.querySelector('.n span'), u: li.querySelector('small'), p: li.querySelector('p'), s: li.querySelector('s') }));
+$('slots').innerHTML = CH.map((c, i) => `<li><b>${c}</b><span class="n"><span>0</span><small></small></span><p></p><q></q><u><s></s></u></li>`).join('');
+const slot = [...$('slots').children].map(li => ({ li, q: li.querySelector('q'), n: li.querySelector('.n span'), u: li.querySelector('small'), p: li.querySelector('p'), s: li.querySelector('s') }));
+// 滑っている間に使うボタン。どれも、砕けていない文字すべてに、まとめて効く
+const POWER = [['boost', 'u_b'], ['heal', 'u_h'], ['level', 'u_l']];
+$('pw').innerHTML = POWER.map(([k]) => `<button data-p="${k}" disabled><span></span><small></small></button>`).join('');
+const put = (e, t) => { if (e.textContent !== t) e.textContent = t; };
+function powers() {
+  const all = S.next > 3 && !S.over;
+  for (const b of $('pw').children) {
+    const k = b.dataset.p, v = Core.price(S, k);
+    put(b.firstChild, msg(POWER.find(x => x[0] === k)[1]) + (k === 'level' && S.lv[0] ? ' ' + S.lv[0] : '')); put(b.lastChild, v ? `${yen(v)} ×${Core.left(S, k)}` : msg('u_max'));
+    b.disabled = !all || !!Core.deny(S, k); b.classList.toggle('hot', k === 'heal' && !b.disabled && Core.risk(S)); // 次にぶつかると砕けそうなときは、回復を光らせる
+  }
+}
 let note = '', noteT = 0, noteK = ''; // noteK＝案内の種類（追い越しなら 'pass'）
 function hint(t, sec = 1.8, kind = '') { note = t; noteT = sec; noteK = kind; ui(); }
-const { yen, rate: rate10 } = Lang;
+const { rate: rate10 } = Lang;
+const yen = v => Lang.yen(v);
 function cash(n, u, v) { const [a, b] = Lang.money(v); if ($(n).textContent !== a) $(n).textContent = a; if ($(u).textContent !== b) $(u).textContent = b; } // 金額を、数と単位に分けて入れる
 let shown = 0;
 // 改行してよい場所（<wbr>）を入れる。iPhoneは言葉の切れ目で改行する機能がないので、自分で決める。
@@ -273,11 +301,12 @@ const Ahead = {
     if (this.of !== S) { this.of = S; this.end = JSON.parse(JSON.stringify(S)); }
     for (let i = 0; i < 1500 && !this.end.over; i++) Core.step(this.end);
   },
-  take() { this.end.banked = S.banked; S = this.end; this.of = this.end = null; } // 貯金に入れ終わった分は、今の値を引きつぐ
+  take() { this.end.banked = S.banked; this.end.paid = S.paid; S = this.end; this.of = this.end = null; } // 貯金に入れ終わった分は、今の値を引きつぐ
 };
 function ui() {
-  const q = Core.share(S); $('sr').hidden = q === 10; if (q < 10) $('sr').textContent = msg('rt', rate10(q));
-  if (shown !== S.sales) { shown = S.sales < shown ? S.sales : Math.min(S.sales, shown + Math.max(5, Math.ceil((S.sales - shown) * .12))); cash('sv', 'su', shown); }
+  const q = Core.share(S); $('sr').hidden = q >= 10; if (q < 10) $('sr').textContent = msg('rt', rate10(q));
+  const m = Core.net(S); if (shown !== m) { shown = m < shown ? m : Math.min(m, shown + Math.max(5, Math.ceil((m - shown) * .12))); cash('sv', 'su', shown); }
+  powers();
   slot.forEach((e, i) => {
     const o = S.rs.find(o => o.c === i);
     const c = o ? (o.st === 'run' ? 'run' : o.st === 'gone' ? 'gone' : 'stop') : i === S.next ? 'next' : '';
@@ -288,23 +317,38 @@ function ui() {
     if (e.n.textContent !== n) e.n.textContent = n;
   });
   const wait = S.next < 4;
-  const t = noteT > 0 ? note : wait ? msg(S.next ? 'h2' : 'h1', CH[S.next]) : '';
+  const t = noteT > 0 ? note : '';
   if ($('ht').textContent !== t) $('ht').innerHTML = phrase(t);
-  $('hint').classList.toggle('off', !wait || noteT > 0);
+  put($('gl'), CH[S.next] || ''); $('goal').hidden = home || spin || !wait || S.over; // 盤面いっぱいの「左へ」の合図
   $('tl').hidden = S.over || home; $('ff').disabled = wait; $('sk').disabled = !Ahead.ready();
+    $('sk').classList.toggle('call', S.next > 3 && !S.over && !$('sk').disabled && (S.rs.filter(o => o.st === 'run').length < 2 || S.rs[1].st === 'gone')); // 動いているのが残り1文字か、売上を生むDoが砕けたら、点滅で知らせる
+}
+// 盤面を見なくても進められるように、次の売上・いまの順番・前の文字までの距離を数字で出す。読みやすいように、1秒に4回だけ変える
+let told = 0;
+function numbers(t) {
+  if (!document.body.classList.contains('nums') || t - told < 250) return; told = t;
+  put($('n1'), String(Core.cycles(S))); put($('n2'), '+' + yen(Core.next(S))); put($('n3'), S.rs.filter(o => o.st !== 'gone').sort((a, b) => Core.far(b) - Core.far(a)).map(o => CH[o.c]).join('→') || '−');
+  slot.forEach((e, i) => {
+    const o = S.rs[i], T = Core.TAU, a = o && o.st !== 'gone' ? S.rs.filter(q => q !== o && q.st !== 'gone').map(q => [q.c, (((q.th - o.th) * o.dir) % T + T) % T / T]).sort((x, y) => x[1] - y[1])[0] : null;
+    put(e.q, a ? (Lang.ja ? `${CH[a[0]]}まで${Math.round(a[1] * 100)}%` : `→${CH[a[0]]} ${Math.round(a[1] * 100)}%`) : '−');
+  });
 }
 function result() {
   const n = [0, 0, 0, 0];
   S.rs.forEach(o => n[o.c] = o.laps);
   const m = Math.max(1, ...n);
-  $('rc').textContent = Core.cycles(S); cash('rs', 'rm2', S.sales); $('rd').hidden = !S.lost; $('rd').textContent = msg('loss', yen(S.lost)); shown = S.sales; cash('sv', 'su', shown);
+  $('rc').textContent = Core.cycles(S); cash('rs', 'rm2', S.sales); $('rd').hidden = !S.lost; $('rd').textContent = msg('loss', yen(S.lost)); $('rx').hidden = !S.spent; $('rx').textContent = msg('u_sp', yen(S.spent)); shown = Core.net(S); cash('sv', 'su', shown);
   $('rl').innerHTML = WORD.map((w, i) => `<dt>${w}</dt><dd class="b"><span style="width:${n[i] / m * 100}%"></span></dd><dd class="v">${n[i]}<em>${Lang.unit(0)}</em></dd>`).join('');
-  $('cm').innerHTML = remark(n, S.rs.filter(o => o.st === 'gone').map(o => o.c), S.sales, Object.keys(S.flip), S.lost).map(t => `<span>${phrase(t)}</span>`).join('');
+  $('cm').innerHTML = remark(n, S.rs.filter(o => o.st === 'gone').map(o => o.c), S.sales, Object.keys(S.flip), S.lost, yen).map(t => `<span>${phrase(t)}</span>`).join('');
   Bank.deposit(true); Run.save(); $('rb').textContent = msg('sav', yen(Bank.left()));
   $('res').hidden = false; Snd.finish();
   $('retry').focus({ preventScroll: true });
 }
 
+let spin = false; // 「PDCAで事業拡大」（4文字が自動で回る）の間
+let reel3 = null; // 結末の映像に盤面を貸している間の { w, h, n }＝大きさ（画素）と、真ん中の回数
+const area = () => reel3 || { w: stage.clientWidth, h: stage.clientHeight };
+const rounds = () => reel3 ? reel3.n : spin ? Auto.cycles() : S.next < 4 ? '' : Core.cycles(S); // 盤面の真ん中に出す回数。流している間は、上に合図が出るので空ける
 function create3DView(canvas, context) {
   const T = THREE, { R, r, LIN, LOUT, TAU } = Core;
   const ren = new T.WebGLRenderer({ canvas, context, antialias: true, alpha: true });
@@ -392,13 +436,14 @@ function create3DView(canvas, context) {
   const disc = new T.Mesh(new T.CylinderGeometry(3.75, 3.75, .3, 96), [new T.MeshStandardMaterial({ color: 0x666666 }), new T.MeshStandardMaterial({ map: dt, roughness: .8 }), new T.MeshBasicMaterial({ color: 0 })]);
   disc.rotation.y = Math.PI / 2; disc.position.y = -.1; disc.receiveShadow = true; sc.add(disc);
   function board() {
-    const x = dc.getContext('2d'), n = Core.cycles(S);
+    const x = dc.getContext('2d'), n = rounds();
     x.save(); x.translate(384, 384); x.rotate(0);
     x.fillStyle = Bank.col('disc'); x.fillRect(-384, -384, 768, 768);
     x.strokeStyle = Bank.col('ring'); x.lineWidth = Bank.has('ring') ? 18 : 10; x.beginPath(); x.arc(0, 0, Bank.has('ring') ? 370 : 366, 0, TAU); x.stroke();
     x.fillStyle = Bank.col('logo'); x.textAlign = 'center'; x.textBaseline = 'middle';
     disc.material[0].color.set(Bank.has('ring') ? Bank.col('ring') : '#666666'); if (Bank.has('ring')) disc.material[0].color.convertSRGBToLinear();
-    if (home) { x.font = '400 170px "Dela Gothic One","Hiragino Sans",sans-serif'; x.fillText('PDCA', 0, 6); x.restore(); dt.needsUpdate = true; return; }
+    if (home && !reel3) { x.font = '400 170px "Dela Gothic One","Hiragino Sans",sans-serif'; x.fillText('PDCA', 0, 6); x.restore(); dt.needsUpdate = true; return; }
+    if (n === '') { x.restore(); dt.needsUpdate = true; return; }
     x.font = '400 250px "Dela Gothic One","Hiragino Sans","Noto Sans JP",sans-serif'; x.fillText(n, 0, -40);
     const big = getComputedStyle(document.documentElement).getPropertyValue('--big'), w = msg('cyc2'); x.font = `400 64px ${big}`; const k = Math.min(1, 520 / x.measureText(w).width); x.font = `400 ${64 * k}px ${big}`; x.fillText(w, 0, 130);
     x.restore(); dt.needsUpdate = true;
@@ -413,6 +458,8 @@ function create3DView(canvas, context) {
     } else if (c === 'D') {
       poly(s, [[0, 0], [.38, 0]]); s.absarc(.38, .6, .6, -pi / 2, pi / 2, false); s.lineTo(0, 1.2); s.lineTo(0, 0);
       poly(h, [[.32, .3], [.32, .9], [.38, .9]]); h.absarc(.38, .6, .3, pi / 2, -pi / 2, true); h.lineTo(.32, .3); s.holes.push(h);
+    } else if (c === 'X') {
+      poly(s, [[0, 0], [.36, 0], [.58, .36], [.8, 0], [1.16, 0], [.77, .6], [1.16, 1.2], [.8, 1.2], [.58, .84], [.36, 1.2], [0, 1.2], [.39, .6], [0, 0]]);
     } else if (c === 'C') {
       const a = .72; s.absarc(.6, .6, .62, a, TAU - a, false); s.absarc(.6, .6, .29, TAU - a, a, true); s.closePath();
     } else {
@@ -478,7 +525,8 @@ function create3DView(canvas, context) {
     const mid = Bank.col('logo') + Bank.col('disc') + Bank.col('ring') + Bank.has('ring'); if (done.mid !== mid) { done.mid = mid; board(); }
     const rim = Bank.col('rimB') + Bank.col('rimW'); if (done.rim !== rim) { done.rim = rim; const x = st.getContext('2d'); x.fillStyle = Bank.col('rimW'); x.fillRect(0, 0, 64, 4); x.fillStyle = Bank.col('rimB'); x.fillRect(0, 0, 32, 4); rims.forEach(t => t.needsUpdate = true); }
   }
-  const car = CH.map((c, i) => {
+  sledM.push(new T.MeshStandardMaterial({ color: 0x555555, roughness: .4 })); skin.push([0, 1, 2, 3].map(k => [new T.MeshStandardMaterial(k ? { map: cracks('#a8a8a8', '#111111', k), roughness: .5 } : { color: 0x6e6e6e, roughness: .5 }), new T.MeshStandardMaterial({ color: 0x1c1c1c, roughness: .5 })])); // 競合は灰色
+  const car = [...CH, 'X'].map((c, i) => {
     const g = new T.Group(), sled = new T.Group(), let3 = new T.Mesh(glyph(c), skin[i][0]);
     const sh = new T.Shape(); sh.moveTo(-.62, -.32); sh.lineTo(.35, -.32); sh.quadraticCurveTo(.85, -.3, .85, 0); sh.quadraticCurveTo(.85, .3, .35, .32); sh.lineTo(-.62, .32); sh.closePath();
     const b = new T.Mesh(new T.ExtrudeGeometry(sh, { depth: .12, bevelEnabled: true, bevelThickness: .03, bevelSize: .03, bevelSegments: 1 }), sledM[i]);
@@ -499,7 +547,7 @@ function create3DView(canvas, context) {
     camD.copy(cam.position).normalize(); fz.set(camD.x, camD.y * .5, camD.z).normalize(); fx.crossVectors(UP, fz).normalize(); fy.crossVectors(fz, fx);
     const yaw = .42 * fwd.dot(fx); a.yaw = a.fresh ? yaw : a.yaw + (yaw - a.yaw) * .3; a.fresh = false;
     a.let3.quaternion.setFromRotationMatrix(M.makeBasis(fx, fy, fz)).multiply(q2.setFromEuler(E.set(0, a.yaw, -.75 * Math.asin(Math.max(-1, Math.min(1, nor.dot(fx)))), 'ZYX')));
-    a.let3.position.copy(nor).multiplyScalar(.27).addScaledVector(fz, .1); tint.uP.value[k].copy(a.g.position); tint.uP.value[k].y += .9;
+    a.let3.position.copy(nor).multiplyScalar(.27).addScaledVector(fz, .1); if (k < 4) { tint.uP.value[k].copy(a.g.position); tint.uP.value[k].y += .9; }
   }
 
   /* 砕けた破片 */
@@ -532,13 +580,13 @@ function create3DView(canvas, context) {
   const probe = []; for (let i = 0; i < 24; i++) { const a = i / 24 * TAU; probe.push(pt(a, LOUT).multiplyScalar(1.02), pt(a, 0).setY(-1.2), pt(a, LOUT).setY(3.2)); }
   let base = new T.Vector3(), even = [];
   function fit() {
-    const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
+    const { w, h } = area(); if (!w || !h) return;
     if (quality.game !== 'auto') { slow = 0; autoLimit = Infinity; }
-    const ratio = Math.min(pixelRatio(w,h), autoLimit);
+    const ratio = reel3 ? 1 : Math.min(pixelRatio(w,h), autoLimit);
     if (ratio !== pr) { pr = ratio; ren.setPixelRatio(pr); }
     ren.setSize(w, h, false); cam.aspect = w / h;
     const el = (w / h < 1 ? 60 : w / h < 1.5 ? 54 : 47) * Math.PI / 180;
-    const pad = home ? .02 : Math.min(.24, 60 / h), top = 1 - .02, bot = -1 + pad * 2;
+    const pad = reel3 || home || document.body.classList.contains('nums') && innerHeight > 560 ? .02 : Math.min(.24, 60 / h), top = 1 - .02, bot = -1 + pad * 2;
     let lo = 10, hi = 150, off = 0;
     for (let i = 0; i < 24; i++) {
       const d = (lo + hi) / 2; cam.position.set(0, Math.sin(el) * d, Math.cos(el) * d); cam.clearViewOffset(); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
@@ -555,7 +603,7 @@ function create3DView(canvas, context) {
 
   function project(o, height) {
     v1.copy(pt(o.th, o.ph)); v1.y += height; v1.project(cam);
-    return [(v1.x + 1) * .5 * stage.clientWidth, (1 - v1.y) * .5 * stage.clientHeight];
+    const { w, h } = area(); return [(v1.x + 1) * .5 * w, (1 - v1.y) * .5 * h];
   }
   function draw(poses, dt, shake, raw) {
     if (quality.game === 'auto' && raw < 250) {
@@ -566,7 +614,7 @@ function create3DView(canvas, context) {
       const o = poses[k];
       a.g.visible = !!o;
       if (o) place(k, o);
-      else { a.fresh = true; tint.uP.value[k].y = 99; }
+      else { a.fresh = true; if (k < 4) tint.uP.value[k].y = 99; }
     });
     moveBits(dt);
     cam.position.copy(base);
@@ -593,7 +641,7 @@ function startGame() {
     if (view?.canvas.dataset.view === '2d') return;
     view?.canvas.remove();
     try { view?.dispose?.(); } catch {}
-    mount(createFlatView({ pixelRatio, bank: Bank, letters: CH, isHome: () => home, cycles: () => Core.cycles(S) }), '2d');
+    mount(createFlatView({ area, pixelRatio: (w, h) => reel3 ? 1 : pixelRatio(w, h), bank: Bank, letters: CH, isHome: () => home && !reel3, bare: () => reel3 || home || spin || document.body.classList.contains('nums'), cycles: rounds }), '2d');
   }
   function setup() {
     if (!window.THREE) return flat();
@@ -611,7 +659,7 @@ function startGame() {
   }
   const board = () => view.board(), fit = () => view.fit();
   function render(t, dt = 0, raw = 0) {
-    const poses = CH.map((_, k) => {
+    const poses = spin ? Auto.poses(u => view.evenAt(u)) : CH.map((_, k) => {
       if (home) return { th: view.evenAt(t / 7000 - k / 4), ph: .62, dir: -1 };
       const o = S.rs[k];
       if (o) return o.st === 'gone' ? null : o;
@@ -624,6 +672,19 @@ function startGame() {
       flat(); view.draw(poses, dt, shake, raw);
     }
   }
+  // 結末の映像に、いまの盤面（ショップの色もそのまま）を貸す。us＝4文字の { th, ph }、n＝真ん中の回数
+  const lend = {
+    draw(w, h, us, n) {
+      const fresh = !reel3 || reel3.w !== w || reel3.h !== h, count = fresh || reel3.n !== n; reel3 = { w, h, n };
+      if (fresh) { view.reset(); view.fit(); } if (count) view.board();
+      const poses = us.map(o => ({ ...o, dir: -1, give: 0, take: 0 }));
+      try { view.draw(poses, .016, 0, 0); } catch (e) { if (view.canvas.dataset.view === '2d') throw e; flat(); view.draw(poses, .016, 0, 0); }
+      return view.canvas;
+    },
+    spot: o => view.project(o, 0), get names() { return Lang.ja ? YOMI : WORD; },
+    pay: sales => { const q = Object.assign(Core.make(), { next: 4, sales }); return POWER.map(([k, n]) => [msg(n), `${yen(Core.price(q, k))} ×${Core.left(q, k)}`, !Core.deny(q, k)]); }, // 3つのボタンの文・料金・使えるか
+    end() { if (!reel3) return; reel3 = null; view.reset(); view.fit(); view.board(); render(performance.now()); }
+  };
   function pop(text, o, up = 0) {
     const e = document.createElement('div'), w = stage.clientWidth, h = stage.clientHeight;
     const [X,Y] = view.project(o, 2.1);
@@ -662,7 +723,7 @@ function startGame() {
   function handle(ev) {
     for (const e of ev) {
       if (e.t === 'lap') { Snd.say(e.o.c); pop(Lang.ja ? YOMI[e.o.c] : WORD[e.o.c], e.o); }
-      else if (e.t === 'sale') { Bank.deposit(); Run.save(); Snd.cash(); pop('+' + yen(e.add), e.o, 30); const q = $('sale'); q.classList.remove('up'); void q.offsetWidth; q.classList.add('up'); $('live').textContent = msg('sale') + ' ' + yen(S.sales); }
+      else if (e.t === 'sale') { Bank.deposit(); Run.save(); Snd.cash(); pop('+' + yen(e.add), e.o, 30); const q = $('sale'); q.classList.remove('up'); void q.offsetWidth; q.classList.add('up'); $('live').textContent = msg('u_c') + ' ' + yen(Core.net(S)); }
       else if (e.t === 'cycle') { Snd.chime(); board(); $('live').textContent = msg('cyc') + ' ' + e.n + Lang.unit(1); }
       else if (e.t === 'hit') {
         const h = CH[e.h.c], k = CH[e.k.c], hg = e.h.st === 'gone', kg = e.k.st === 'gone';
@@ -673,33 +734,60 @@ function startGame() {
         $('live').textContent = note;
       }
       else if (e.t === 'stop') Snd.fx('stop');
+      else if (e.t === 'fix') { Snd.fx('confirm'); if (noteT <= .8) hint(msg('u_nf', WORD[2], CH[e.o.c]), 2.2); }
+      else if (e.t === 'kick') { Snd.fx('rise', 3); if (noteT <= .8) hint(msg('u_nk', WORD[3]), 1.8); }
       else if (e.t === 'pass') { Snd.fx('pass'); if (noteT <= .8 || noteK === 'pass') hint(msg(e.back ? 'p2' : 'p1', WORD[e.a.c], WORD[e.b.c], rate10(Core.share(S))), 2.2, 'pass'); }
       else if (e.t === 'over') endT = Math.max(1.1, Snd.reactionLeft + .12);
     }
   }
+  function power(kind) {
+    const e = Core.use(S, kind); if (!e) return;
+    Ahead.of = null; // 先に計算しておいた結果は、もう使えない
+    kind === 'boost' ? Snd.fx('launch', 0) : kind === 'heal' ? Snd.fx('confirm') : Snd.chime();
+    S.rs.forEach(o => o.st !== 'gone' && pop('↑＋'[+(kind === 'heal')], o, -34)); Bank.deposit(); Run.save(); // 効いた文字すべてに印を出す
+    hint(kind === 'level' ? msg('a_ul', S.lv[1], Lang.times(Core.GAIN[S.lv[1]])) : msg(kind === 'boost' ? 'u_nb' : 'u_nh'), 1.8); $('live').textContent = note;
+  }
+  $('pw').onclick = e => { const b = e.target.closest('button'); if (b && !b.disabled && !held) { power(b.dataset.p); ui(); } };
   function throwIt(v, lat) {
     if (!canLaunch()) return;
     const o = Core.launch(S, v, lat, -1); if (!o) return;
     Snd.fx('launch',o.c);
-    noteT = 0; drag = 0; lead = .3; $('live').textContent = `${CH[o.c]} ${msg('run')}`; ui();
+    noteT = 0; drag = 0; lead = .3; if (S.next > 3) board(); $('live').textContent = `${CH[o.c]} ${msg('run')}`; ui();
   }
-  function reset() {
+  /* 盤面の大きさ。小さくすると、数字の欄と操作のボタンが下に広がる */
+  let mini = false; try { mini = localStorage.getItem('pdca-mini') === '1'; } catch {}
+  function place() {
+    const b = document.body.classList, nums = !home && !spin && mini;
+    b.toggle('mini', !home && mini); b.toggle('nums', nums);
+    const low = innerHeight <= 560; (nums ? $('at1') : stage).append($('hint'), $('goal')); (nums && !low ? $('at2') : stage).append($('tl')); // 横向きの低い画面では、早送りとスキップは盤面の下に置く
+    $('sz').setAttribute('aria-pressed', mini); $('szt').textContent = msg(mini ? 'n_big' : 'n_small'); $('again').textContent = msg('again');
+    told = 0; if (view) { fit(); if (!home && !spin) { goal(); ui(); numbers(1e9); told = 0; } }
+  }
+  // 「左へスワイプ」の合図。盤面の幅いっぱいに入る、いちばん大きな字にする
+  const pen = document.createElement('canvas').getContext('2d');
+  function goal() { const e = $('gt2'), t = msg('h_go'); e.textContent = t; pen.font = '400 100px ' + getComputedStyle(document.documentElement).getPropertyValue('--big'); e.style.fontSize = Math.min(mini ? 34 : Math.min(60, stage.clientHeight * .14), (mini ? $('at1').clientWidth - 116 : stage.clientWidth * .82) / pen.measureText(t).width * 100).toFixed(1) + 'px'; }
+  $('sz').onclick = () => { mini = !mini; try { localStorage.setItem('pdca-mini', mini ? '1' : '0'); } catch {} place(); $('sz').blur(); };
+  function reset(plus) {
     cancelInput(); lead = 0; Ahead.of = Ahead.end = null;
     stage.querySelectorAll('.pop').forEach(e => e.remove());
     Bank.deposit(true); hold('');
-    Snd.room(home ? 'home' : 'play'); hush(); S = Core.make(); Run.save(); Snd.fresh(); endT = -1; acc = 0; rate = 1; noteT = 0; shake = 0; drag = 0; view.reset();
+    Snd.room(home ? 'home' : 'play'); hush(); S = Object.assign(Core.make(), plus); place(); Run.save(); Snd.fresh(); endT = -1; acc = 0; rate = 1; noteT = 0; shake = 0; drag = 0; view.reset();
     $('ff').setAttribute('aria-pressed', 'false'); $('res').hidden = true; board(); ui();
   }
   // 音が出ないまま勝手に進まないように、止めて待つ。「続ける」に触れてもらえば、iPhoneでも音を出し直せる
-  let held = false, kept = 0;
+  let held = false, kept = 0, talking = false; // talking＝社長や責任者と話している間。ゲームは止まる
   function hold(text) { held = !!text; $('hold').hidden = !held; if (held) { $('hm').innerHTML = phrase(text); cancelInput(); render(performance.now()); $('hb').focus({ preventScroll: true }); } }
   $('hb').onclick = () => { Snd.wake(); hold(''); $('hb').blur(); };
   function frame(t) {
     requestAnimationFrame(frame);
     if (held || document.hidden || !$('res').hidden || document.body.classList.contains('booting')) { last = t; return; }
-    if (filming) { last = t; return; } // 動画の画面では、3Dを描くのを休む
+    if (filming || talking) { last = t; return; } // 動画の画面では、3Dを描くのを休む
     const raw = t - last || 16, dt = Math.min(.05, raw / 1000); last = t;
     if (home) { render(t, dt, raw); return; }
+    if (spin) { // 事業拡大
+      if (Snd.lost()) return hold(msg('hold1'));
+      Auto.tick(dt, t); Snd.play(4, Auto.fast() ? 14 : 8, Auto.fast()); render(t, dt, raw); return;
+    }
     acc += dt * rate;
     while (acc >= Core.H) { acc -= Core.H; handle(Core.step(S)); }
     if (noteT > 0 && (noteT -= dt) <= 0) noteT = 0;
@@ -714,14 +802,14 @@ function startGame() {
       if (t - kept > 1000) { kept = t; Run.save(); }
       if (Snd.lost()) return hold(msg('hold1'));
       const m = S.rs.filter(o => o.st === 'run'); Snd.play(m.length, Math.max(0, ...m.map(Core.speed)), rate > 1); }
-    moveTalk(dt); ui();
-    shake = Math.max(0, shake - dt);
+    moveTalk(dt); ui(); $('goal').classList.toggle('off', lead > 0 || pid !== null || holdT > 0);
+    shake = mini ? 0 : Math.max(0, shake - dt); numbers(t);
     render(t, dt, raw);
   }
 
   /* ----- 操作：指を離す直前の速さを使う ----- */
   let pid = null, tr = [], owner = null;
-  const canLaunch = () => !home && !held && !filming && !document.hidden && S.next < 4 && !S.over &&
+  const canLaunch = () => !home && !spin && !held && !talking && !filming && !document.hidden && S.next < 4 && !S.over &&
     !document.body.classList.contains('booting');
   function cancelInput() {
     const id = pid, el = owner;
@@ -782,7 +870,7 @@ function startGame() {
       b.disabled = !Snd.supported;
       b.setAttribute('aria-pressed', Snd.on && !waiting);
       b.classList.toggle('waiting',waiting);
-      if (b.id === 'snd') b.textContent = msg(Snd.on ? 'on' : 'off');
+      if (b.id === 'snd' || b.id === 'endSound' || b.id === 'storySound') b.textContent = msg(Snd.on ? 'on' : 'off');
       else b.setAttribute('aria-label', msg('on'));
     }
   }
@@ -802,7 +890,7 @@ function startGame() {
     const b = e.target.closest('button');
     if (!b || b.disabled || b.hasAttribute('data-sound') || filming) return;
     unlock();
-    if (b.closest('#vs') || b.id === 'sk' || b.id.startsWith('b-')) return;
+    if (b.closest('#vs') || b.id === 'sk' || b.id.startsWith('b-') || b.dataset.u) return;
     const back = ['home','shopHome','toHome','mvHome','formatClose','settingsDone'];
     const confirm = ['go','again','retry','hb','ff'];
     Snd.fx(back.includes(b.id) ? 'back' : confirm.includes(b.id) ? 'confirm' : 'tap');
@@ -813,13 +901,56 @@ function startGame() {
   $('ff').onclick = e => {
     rate = rate === 1 ? 3 : 1; e.currentTarget.setAttribute('aria-pressed', rate > 1); };
   $('sk').onclick = () => { if (!Ahead.ready()) return; Ahead.take(); hush(); endT = -1; acc = 0; board(); ui(); result(); };
-  $('again').onclick = () => { reset(); $('again').blur(); };
+  $('again').onclick = () => { spin ? Auto.restart() : reset(); $('again').blur(); };
   $('retry').onclick = () => { reset(); $('retry').blur(); };
-  function show(h) { home = h; document.body.classList.toggle('home', h); document.body.classList.remove('shop'); reset(); $('hint').hidden = h; fit(); }
-  $('go').onclick = () => { show(false); $('go').blur(); };
+  function show(h, plus, auto = false) { if (spin) Auto.close(); spin = auto; home = h; document.body.classList.toggle('auto', auto); document.body.classList.toggle('home', h); document.body.classList.remove('shop'); reset(plus); $('hint').hidden = h; fit(); }
+  /* ----- 会話 ----- 話している間は、ゲームを止める。返事は Story の台本しだい */
+  async function scene(scene, ...a) { if (talking) return; talking = true; cancelInput(); Snd.room('home'); try { return await Story[scene](...a); } finally { talking = false; if (spin) Snd.room('play'); } }
+  async function visit(enter, mark) { lines('p'); // 事業拡大のモードに入る前。はじめては社長が訪ねてくる。2回目からは、ひとこと
+    if (talking) return; if (Bank.met() ? await scene('again') === undefined : !await scene('first')) return Snd.room('home'); enter(); mark(); lines('m');
+  }
+  // 会話の声は、使うときに読みこむ（p＝社長、m＝責任者）。読みこめなくても、文だけで進める
+  const voiced = {}, lines = f => voiced[f] ||= new Promise((ok, ng) => { const s = document.createElement('script'); s.src = `data/talk-${f}.js`; s.onload = ok; s.onerror = () => { s.remove(); ng(); }; document.head.append(s); }).catch(() => { voiced[f] = null; });
+  let word = 0;
+  async function utter(key, delay) { const my = ++word, t = performance.now(); Snd.quiet(); if (!key) return; await lines(key[0] === 'P' ? 'p' : 'm'); const v = window.TALK?.[key]; if (v && my === word) Snd.talk(v[1], Math.max(0, delay - (performance.now() - t) / 1000)); }
+  Story.init({ fx: k => Snd.fx(k), good: () => Snd.chime(), speak: utter, seconds: key => window.TALK?.[key]?.[0] });
+  /* ----- 画面の説明 ----- はじめてのモードでは、始める前に、説明が必要かを聞く。部品を上から順に赤い枠で囲んで説明する。「？」でもう一度見られる */
+  const known = new Set(); try { (localStorage.getItem('pdca-guide2') || '').split(',').forEach(k => k && known.add(k)); } catch {}
+  const TOUR = (() => {
+    const s = (ids, key, ...a) => ({ on: ids.map($), text: msg(key, ...a) }), board = key => ({ ...s(['stage'], key), cut: [$('tl')] });
+    const ends = () => s(['tl'], 'h_tl', msg('ff'), msg('sk')), help = () => [s(['hp'], 'h_re'), s(['sz'], 'h_sz')];
+    return {
+      play: () => [s(['home', 'snd', 'again'], 'h_top'), ...help(), board('h_bd'), s(['goal'], 'h_hint'), ends(), s(['sale'], 'h_sale'), s(['slots'], 'h_slot'), s(['pw'], 'h_pw')],
+      auto: () => [s(['home', 'snd', 'again'], 'h_topa'), ...help(), board('h_ba'), s(['al'], 'h_al'), s(['ah'], 'h_ah'), s(['as'], 'h_as'), s(['ae'], 'h_ae'), s(['aj'], 'h_aj'), s(['ap'], 'h_ap'), s(['av'], 'h_av')],
+      wear: () => [s(['ae'], 'h_w1'), { on: [$('ap').querySelector('[data-k=heal]')], text: msg('h_w2', msg('u_h')) }]
+    };
+  })();
+  async function tour(name, again) { // again＝聞かずに、いつでも出す
+    if (talking || Guide.on || !again && known.has(name)) return; talking = true; cancelInput(); if (!spin) ui(); render(performance.now()); Snd.room('home');
+    try { await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok))); if (again || await Guide.ask(msg('h_ask'), msg('h_yes'), msg('h_no'))) await Guide.open(TOUR[name], msg(again && name !== 'wear' ? 'hold' : name === 'wear' ? 'next' : 'go'), () => { fit(); render(performance.now()); }); }
+    finally { talking = false; if (!home) Snd.room('play'); }
+    known.add(name); try { localStorage.setItem('pdca-guide2', [...known].join()); } catch {}
+  }
+  $('hp').onclick = () => { $('hp').blur(); if (!held) tour(spin ? 'auto' : 'play', true); };
+  /* ----- PDCAで事業拡大 ----- */
+  /* ----- 上場の式典 ----- 開いたときに部品を読み込み、その間はゲームを止める */
+  async function finale(stat) {
+    if (filming) return; const fetch1 = src => new Promise((ok, ng) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => { s.remove(); ng(new Error(src)); }; document.head.append(s); });
+    const leave = to => { Ending.close(); filming = false; if (to) return show(true); reset(); fit(); board(); $('av').focus({ preventScroll: true }); };
+    filming = true;
+    try {
+      if (!window.CERE) await fetch1('data/ending.js'); if (!window.HAND) await fetch1('data/hand.js'); if (!window.Ending) await fetch1('js/ending.js');
+      $('eg').onclick = () => leave(false); $('eh').onclick = () => leave(true); await Ending.open({ stat, snd: Snd, game: lend });
+    } catch (e) { console.warn('ending', e); filming = false; $('end').hidden = true; Snd.room('play'); $('am').textContent = msg('m_err'); }
+  }
+  Auto.init({ finale, load: () => Bank.auto(), store: (d, send) => Bank.setAuto(d, send), active: () => spin && !held && !filming && !talking, talk: scene, guide: k => tour(k, true), cycle: board,
+    ask: () => Snd.fx('pass'), lap: c => Snd.say(c), cash: () => Snd.cash(), good: () => Snd.chime(), use: k => k === 'boost' ? Snd.fx('launch', 0) : k === 'heal' ? Snd.fx('confirm') : Snd.chime() });
+  $('toAuto').onclick = () => visit(() => { show(false, undefined, true); Auto.open(); board(); $('toAuto').blur(); tour('auto'); }, Auto.met);
+  addEventListener('pagehide', () => { if (spin) Auto.close(); });
+  $('go').onclick = () => { show(false); $('go').blur(); tour('play'); };
   $('home').onclick = $('toHome').onclick = () => show(true);
   $('vs').onclick = e => { const b = e.target.closest('button'); if (!b) return; Snd.wake(); Snd.pick(b.id.slice(2)); [...$('vs').children].forEach(x => x.setAttribute('aria-pressed', x === b)); };
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { cancelInput(); Bank.deposit(true); Run.save(); } Snd.pause(document.hidden); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { cancelInput(); Bank.deposit(true); Run.save(); if (spin) Auto.close(); } Snd.pause(document.hidden); });
 
   /* ----- ショップ ----- */
   const SW = ['#080808', '#5a5a5a', '#a6a6a6', '#ffffff', '#7a4a2b', '#c58a4a', '#f3d9b1', '#5b1a2e', '#d7263d', '#ff6b5e', '#ff8a1f', '#ffc400', '#fff06a', '#b7e34b', '#3fae49', '#0b6e4f', '#12b5a6', '#4fd0f0', '#1f7ae0', '#1b2f8a', '#5a3fd1', '#a24be0', '#f05cc0', '#ffb3d1'];
@@ -886,7 +1017,7 @@ function startGame() {
     syncQuality();
     try { localStorage.setItem(QUALITY_KEY, JSON.stringify(quality)); } catch {}
   }
-  $('settingsOpen').onclick = () => $('qualitySettings').showModal();
+  $('settingsOpen').onclick = () => $('qualitySettings').showModal(); $('toHow').onclick = () => $('how').showModal();
   $('gameQuality').onchange = e => {
     setQuality('game', e.target.value);
     fit(); render(performance.now());
@@ -907,7 +1038,7 @@ function startGame() {
     if (!button || !formats.includes(button.value)) return;
     setQuality('video', button.value);
     $('formats').close();
-    if (filming && !busy && !film) stand();
+    if (filming && !busy && !film && !$('mv').hidden) stand();
   };
   $('formatList').onkeydown = e => {
     const list = $('formatList');
@@ -920,7 +1051,7 @@ function startGame() {
     if (auto === Movie.autoQuality()) return;
     auto = Movie.autoQuality();
     syncQuality();
-    if (filming && !busy && !film && quality.video === 'auto') stand();
+    if (filming && !busy && !film && !$('mv').hidden && quality.video === 'auto') stand();
   });
   $('toShop').onclick = () => { openId = null; shop(); document.body.classList.add('shop'); $('items').scrollTop = 0; fit(); };
   $('shopHome').onclick = () => { document.body.classList.remove('shop'); fit(); };
@@ -1123,22 +1254,22 @@ function startGame() {
     syncQuality();
     syncSound(); $('ru').textContent = Lang.unit(1); slot.forEach(e => e.u.textContent = Lang.ja ? '周' : '');
     $('vs').innerHTML = VS.map(([w, l]) => `<button id="v-${w}" aria-pressed="${w === Snd.who}">${msg(l)}</button>`).join('');
-    $('tc').innerHTML = pal('t', tmix); cash('sv', 'su', shown); cash('mn', 'mu', Bank.left()); view.canvas.setAttribute('aria-label', document.title);
-    noteT = 0; board(); ui(); title();
+    $('tc').innerHTML = pal('t', tmix); cash('sv', 'su', shown); $('pw').setAttribute('aria-label', msg('u_c')); cash('mn', 'mu', Bank.left()); view.canvas.setAttribute('aria-label', document.title);
+    noteT = 0; board(); place(); ui(); title();
     const big = getComputedStyle(document.documentElement).getPropertyValue('--big'), l = Lang.now; // 見出しの書体は後から届くので、届いたら描き直す
-    document.fonts?.load(`400 64px ${big}`, msg('cyc2') + document.title + '0123456789').then(() => { if (l === Lang.now) { board(); title(); fit(); if (held || document.body.classList.contains('booting')) render(performance.now()); } }, () => {});
+    document.fonts?.load(`400 64px ${big}`, msg('cyc2') + document.title + '0123456789').then(() => { if (l === Lang.now) { goal(); board(); title(); fit(); if (held || document.body.classList.contains('booting')) render(performance.now()); } }, () => {});
   }
   $('ls').innerHTML = Lang.LIST.map(([k, n]) => `<option value="${k}" lang="${k}">${n}</option>`).join(''); $('ls').value = Lang.now;
   $('ls').onchange = e => { Lang.set(e.target.value); relang(); fit(); e.target.blur(); };
-  addEventListener('resize', title);
+  addEventListener('resize', () => { title(); if (!home) place(); });
 
   if (S.rs.length) {
     home = false; Snd.room('play');
     document.body.classList.remove('home');
     $('hint').hidden = false;
   }
-  setup();
-  const ro = new ResizeObserver(() => { fit(); if (held || document.body.classList.contains('booting')) render(performance.now()); });
+  setup(); place();
+  const ro = new ResizeObserver(() => { fit(); if (held || talking || document.body.classList.contains('booting')) render(performance.now()); });
   ro.observe(stage);
   relang();
   if (!Snd.supported) {
