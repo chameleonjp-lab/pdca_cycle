@@ -27,20 +27,32 @@ window.Ending = (() => {
 
   /* ----- 音：曲とセリフを、6秒ずつに分けて作る -----
      1本で作ると、まだ鳴っていない音まで毎回数えることになり、とても遅い。その区間で始まる音だけを入れ、余韻のぶんだけ長くして重ねる */
-  const CUT = 6, HANG = 4.2;
-  async function score(clips, parts) { const list = []; for (let a = 0; a < T.end; a += CUT * 2) list.push(...await Promise.all([a, a + CUT].filter(v => v < T.end).map(async v => ({ at: v, buf: await piece(clips, parts, v) })))); return list; }
+  const CUT = 6;
+  async function score(clips, parts, id) {
+    const list = [];
+    for (let a = 0; a < T.end; a += CUT*2) {
+      if (id !== job) return null;
+      const starts = [a, a+CUT].filter(v => v < T.end);
+      list.push(...await Promise.all(starts.map(async at => ({ at, buf: await piece(clips, parts, at) }))));
+    }
+    return list;
+  }
   function piece(clips, parts, A) {
-    const Z = A + CUT, now = t => t >= A && t < Z, long = Math.max(HANG, ...T.V.filter(([, t]) => now(t)).map(([k, t]) => t + len(k) - Z + .05)); // この区間で始まるセリフが、最後まで入る長さにする
+    const Z = A + CUT, now = t => t >= A && t < Z;
+    // 発表の低音は最長6.4秒。小節の端で音が切れないように、この場面だけ余韻を長く取る。
+    const tail = Z > T.q1 - .3 && A < T.hand ? 6.5 : 4.4;
+    const long = Math.max(tail, ...T.V.filter(([, t]) => now(t)).map(([k,t]) => t + len(k) - Z + .05));
     const SR = Tune.SR, ac = new Tune.OAC(1, Math.ceil((CUT + long) * SR), SR), band = ac.createGain(), hz = m => 440 * 2 ** ((m - 69) / 12); band.connect(ac.destination);
-    const nb = ac.createBuffer(1, SR, SR), nd = new Float32Array(SR); for (let i = 0; i < SR; i++) nd[i] = Math.random() * 2 - 1; nb.copyToChannel(nd, 0);
+    const nb = ac.createBuffer(1, SR, SR);
+    nb.copyToChannel(Float32Array.from({length: SR}, (_,i) => rnd(i,A) * 2 - 1), 0);
     const tone = (type, f, t, d, v, cut, to, dest = band, att = .012) => {
       if (!now(t)) return; t -= A;
       const o = ac.createOscillator(), g = ac.createGain(); let n = o; o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + d * .8);
       if (cut) { n = ac.createBiquadFilter(); n.type = 'lowpass'; n.frequency.value = cut; o.connect(n); }
       g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + att); g.gain.setValueAtTime(v, t + Math.max(att, d * .55)); g.gain.linearRampToValueAtTime(0, t + d); n.connect(g); g.connect(dest); o.start(t); o.stop(t + d + .01);
     };
-    const hiss = (t, d, v, f, type = 'highpass') => { if (!now(t)) return; t -= A; const s = ac.createBufferSource(), q = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = nb; s.loop = true; q.type = type; q.frequency.value = f; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + d); s.connect(q); q.connect(g); g.connect(band); s.start(t, t * 7 % .9); s.stop(t + d); };
-    const drum = (t, v = .55) => { tone('sine', 128, t, .3, v, 0, 43, band, .003); hiss(t, .05, v * .16, 900, 'bandpass'); }, brass = (ks, t, d, v) => ks.forEach(k => { tone('sawtooth', hz(k), t, d, v, 1900); tone('sawtooth', hz(k) * 1.005, t, d, v * .6, 1500); });
+    const hiss = (t, d, v, f, type = 'highpass') => { if (!now(t)) return; t -= A; const s = ac.createBufferSource(), q = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = nb; s.loop = true; q.type = type; q.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t+.003); g.gain.exponentialRampToValueAtTime(.0001, t + d - .002); g.gain.linearRampToValueAtTime(0,t+d); s.connect(q); q.connect(g); g.connect(band); s.start(t, t * 7 % .9); s.stop(t + d); };
+    const drum = (t, v = .55) => { tone('sine', 128, t, .3, v, 0, 43, band, .003); hiss(t, .05, v * .16, 900, 'bandpass'); }, brass = (ks, t, d, v) => ks.forEach(k => { tone('triangle', hz(k), t, d, v, 1400); tone('sawtooth', hz(k) * 1.004, t, d, v * .64, d > 1 ? 1050 : 1700); });
     const bell = b => now(b) && [[1, .3, 2.6], [2.01, .14, 1.9], [2.76, .12, 1.4], [5.4, .05, .7]].forEach(([m, v, d]) => { const t = b - A, o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 294 * m; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .004); g.gain.exponentialRampToValueAtTime(.0006, t + d); g.gain.linearRampToValueAtTime(0, t + d + .02); o.connect(g); g.connect(band); o.start(t); o.stop(t + d + .03); });
     // 鐘と、おごそかな前ぶれ
     [.25, 1.05].forEach(bell); brass([43, 55, 59, 62], .9, 2.4, .035); drum(.9, .7); drum(3.3, .6);
@@ -331,7 +343,16 @@ window.Ending = (() => {
     $('ew').hidden = false; $('ek').focus({ preventScroll: true });
     try { await Promise.race([Promise.all([document.fonts?.load(`400 90px ${FACE}`, 'ABCDEFPX¥'), document.fonts?.load(`400 90px ${BIG}`, [PJ, CRY, TX.ten, TX.ipo, TX.theme, TX.go, facts().title, facts().rows, '事業部PDCA0123456789¥', ...['z_c1', 'z_c2', 'z_c3', 'z_c4', 'z_god', 'z_run', 'z_fin', 'cyc2', 'z_q', 'z_you', 'z_boss', 'z_k1', 'h_go', ...Array.from({ length: 9 }, (_, i) => 'z_v' + i)].map(k => msg(k))].flat(3).join('') + io.game.names.join(''))]), new Promise(ok => setTimeout(ok, 5000))]); } catch (e) {}
     try { await hold(); } catch (e) { console.warn('ending', e); } if (id !== job) return; // 写真が出せないときは、遠ざからずに続ける
-    if (!sound && io.snd.supported) try { const clips = {}; for (const k in D) clips[k] = await io.snd.decode(D[k][1]); if (id !== job) return; sound = await score(clips, io.snd.parts); } catch (e) { console.warn('ending', e); }
+    if (!sound && io.snd.supported) try {
+      const clips = {};
+      for (const k in D) {
+        if (id !== job) return;
+        clips[k] = await io.snd.decode(D[k][1]);
+      }
+      const prepared = await score(clips, io.snd.parts, id);
+      if (id !== job) return;
+      sound = prepared;
+    } catch (e) { console.warn('ending', e); }
     if (id !== job) return; $('ew').hidden = true; last = performance.now(); tried = 0; raf = requestAnimationFrame(frame);
   }
   const resize = () => { if (!$('ec').hidden && x) { fit(); if (raf) draw(now); } };

@@ -275,17 +275,47 @@ window.Movie = (() => {
     };
   }
 
-  // 音も先に1本へまとめておく（録画中にずれたり途切れたりしない）
-  async function track(o, voice, len, wave) {
-    const sr = 44100, c = new o.OAC(1, Math.ceil(len * sr), sr);
+  // 文字が紙に着く間隔は0.8秒。スタンプ、回転、飛び出し、声、2回の波に同じ時計を使う。
+  function track(o, voice, len, wave) {
+    const sr = Tune.SR, c = new o.OAC(1, Math.ceil(len * sr), sr);
     const end = Tune.output(c, c.destination, true);
-    HIT.forEach((h,i) => Tune.effect(c,end,'stamp',h+SLAM,i));
-    LET.forEach((_,i) => Tune.effect(c,end,'rise',GROW+i*STEP,i));
-    for (let n=0; n<2; n++) LET.forEach((_,i) =>
-      Tune.effect(c,end,'wave',wave+n*WAVE+i*BEAT,n*4+i));
-    const m = c.createGain(); m.connect(end); m.gain.setValueAtTime(0, 0); m.gain.setValueAtTime(0, RING); m.gain.linearRampToValueAtTime(.34, RING + .3); m.gain.setValueAtTime(.34, VOICE - .12); m.gain.linearRampToValueAtTime(.02, VOICE); m.gain.setValueAtTime(.02, wave - .1); m.gain.linearRampToValueAtTime(.2, wave + .1); m.gain.setValueAtTime(.2, len - REST);  m.gain.linearRampToValueAtTime(0, len - .15);
-    for (const b of o.parts) { const s = c.createBufferSource(); s.buffer = b; s.loop = true; s.connect(m); s.start(RING); }
-    if (voice) { const s = c.createBufferSource(), g = c.createGain(); g.gain.value = 1.5; s.buffer = voice; s.connect(g); g.connect(end); s.start(VOICE); }
+    const m = c.createGain(); m.connect(end);
+    const { note, chord, drum, rim, hat } = Tune.band(c, m, len);
+    const letters = [62,66,69,74], roots = [38,35,31,33];
+    HIT.forEach((h,i) => {
+      const t = h + SLAM;
+      Tune.effect(c, end, 'stamp', t, i);
+      note(t, roots[i], .32, .56, 'bass');
+      note(t + .4, letters[i] - 12, .19, .27, 'wood');
+      if (i) rim(t + .4, .7);
+      if (i > 1) hat(t + .2);
+    });
+    // 輪が回ると音も巡り、文字が生えるときに4音を積む。
+    [62,66,69,73,69,66].forEach((k,i) => note(RING + i*.2, k, .17, .38, 'pluck'));
+    [0,.4,.8].forEach((d,i) => { drum(RING+d, .78); note(RING+d, [38,45,50][i], .26, .42, 'bass'); });
+    letters.forEach((k,i) => {
+      const t = GROW+i*STEP;
+      Tune.effect(c, end, 'rise', t, i);
+      note(t, k, .17, 1.22-i*STEP, 'reed');
+      hat(t);
+    });
+    chord(GROW + 4*STEP, [50,57,62,66], .145, .92, 'pad');
+    if (voice) {
+      const s = c.createBufferSource(), g = c.createGain();
+      s.buffer = voice; g.gain.value = 1.28; s.connect(g); g.connect(end); s.start(VOICE);
+      m.gain.setValueAtTime(1, VOICE-.18); m.gain.linearRampToValueAtTime(.18, VOICE);
+      m.gain.setValueAtTime(.18, wave-.1); m.gain.linearRampToValueAtTime(1, wave);
+    }
+    for (let n=0; n<2; n++) {
+      const t = wave+n*WAVE;
+      drum(t, .88); note(t, 36+n*2, .32, .88, 'bass');
+      LET.forEach((_,i) => {
+        Tune.effect(c,end,'wave',t+i*BEAT,n*4+i);
+        note(t+i*BEAT, letters[i]-14+n*2, .13, .36, 'pluck');
+      });
+    }
+    const land = len - REST;
+    drum(land, .9); chord(land, [38,57,62,66,74], .17, .87, 'key', .018);
     return Tune.render(c);
   }
 
@@ -296,13 +326,32 @@ window.Movie = (() => {
     return types.find(t => MediaRecorder.isTypeSupported(t));
   }
 
-  /* o = { canvas, design, shape, col, ac（押した瞬間に作った AudioContext）, OAC, parts, voice, speak, tick(0〜1), alive() } */
+  const waveStart = voice => VOICE + (voice ? voice.duration : 1) + .1;
+  function soundtrack(o) {
+    const wave = waveStart(o.voice);
+    return o.design ? Ideas.sound(o.design - 1, o.OAC, { voice: o.voice })
+      : track(o, o.voice, wave + WAVE + BEAT * 3 + TAIL + REST, wave);
+  }
+
+  /* o = { canvas, design, shape, col, ac（押した瞬間に作った AudioContext）, OAC, voice, speak, tick(0〜1), alive() } */
   async function record(o) {
     const output = outputs[o.quality] || outputs[720];
     const type = kind(o.quality); if (!type) throw new Error('unsupported');
-    const wave = VOICE + (o.voice ? o.voice.duration : 1) + .1;
-    const sound = o.design ? await Ideas.sound(o.design - 1, o.OAC, { voice: o.voice }) : await track(o, o.voice, wave + WAVE + BEAT * 3 + TAIL + REST, wave);
+    const wave = waveStart(o.voice);
+    // 録画を始める前に音の合成が止まっても、作成画面へ戻れるようにする。
     if (!o.alive()) return null;
+    let sound, timeout, poll;
+    try {
+      const mix = soundtrack(o);
+      sound = await Promise.race([mix, new Promise((resolve, reject) => {
+        timeout = setTimeout(() => reject(new Error('Audio mix timeout')), 8000);
+        poll = setInterval(() => { if (!o.alive()) resolve(null); }, 100);
+      })]);
+    } finally {
+      clearTimeout(timeout); clearInterval(poll);
+    }
+    if (!o.alive()) return null;
+    if (!sound) throw new Error('Missing audio mix');
     const k = scene({ ...o, wave }, output.density), len = k.len, cv = o.canvas, bits = [];
     let src, dest, pic, rec, timer, animation, cancel;
     try {
@@ -311,13 +360,20 @@ window.Movie = (() => {
       dest = o.ac.createMediaStreamDestination();
       src = o.ac.createBufferSource(); src.buffer = sound; src.connect(dest); if (o.speak) src.connect(o.ac.destination);
       pic = cv.captureStream(30);
-      rec = new MediaRecorder(new MediaStream([...pic.getVideoTracks(), ...dest.stream.getAudioTracks()]), { mimeType: type, videoBitsPerSecond: output.bitrate, audioBitsPerSecond: 128000 });
+      const tracks = [pic.getVideoTracks()[0], dest.stream.getAudioTracks()[0]];
+      const live = () => tracks.every(track => track?.readyState === 'live');
+      if (!live()) throw new Error('Missing recording track');
+      rec = new MediaRecorder(new MediaStream(tracks), { mimeType: type, videoBitsPerSecond: output.bitrate, audioBitsPerSecond: 128000 });
       rec.ondataavailable = e => { if (e.data && e.data.size) bits.push(e.data); };
       const ok = await new Promise((resolve, reject) => {
         let complete = false;
         cancel = () => { if (!o.alive()) resolve(false); };
         document.addEventListener('visibilitychange', cancel);
-        rec.onstop = () => resolve(complete);
+        rec.onstop = () => {
+          if (!o.alive()) resolve(false);
+          else if (!complete || !live()) reject(new Error('Recording interrupted'));
+          else resolve(true);
+        };
         rec.onerror = e => reject(e.error || new Error('record'));
         timer = setTimeout(() => reject(new Error('Recording timeout')), (len+8)*1000);
         rec.start();
@@ -328,6 +384,7 @@ window.Movie = (() => {
         const frame = () => {
           if (!o.alive()) return resolve(false);
           try {
+            if (!live()) throw new Error('Recording track ended');
             const t = o.ac.currentTime - t0;
             // 録画は毎秒30枚。高リフレッシュレート端末でも余分に描き直さない。
             const index = Math.floor(t * 30);
@@ -390,5 +447,5 @@ window.Movie = (() => {
       return await PdcaGif.encode({width,height,col:own || col,render,seconds,alive,tick,shots});
     } finally { k.clear(); cv.width=cv.height=0; }
   }
-  return { draw, layout, prepare, clear, scene, record, still, live, kind, gif, levels, autoQuality, SIZE };
+  return { draw, layout, prepare, clear, scene, soundtrack, record, still, live, kind, gif, levels, autoQuality, SIZE };
 })();
