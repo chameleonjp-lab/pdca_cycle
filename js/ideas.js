@@ -433,27 +433,107 @@ window.Ideas = (() => {
   /* ----- 一覧。sfx は拍ごとの効果音の種類 ----- */
   // top は、その案の音をまとめたときの最大の大きさ（測った値）。音割れしないように割り戻す
   const LIST = [
-    /* 1 食べ合い：次の文字が前の文字を食べて大きくなる。最後は小さなPが巨大なAを丸のみし、吐き出してまた始まる。 */ { top: 1.586, draw: eat, sfx: 'bite', wave: 'square' },
-    /* 2 変身：1つのやわらかい玉が、P・D・C・Aと形を変え続ける。最後は4つに分かれて1周し、Pに戻る。 */ { top: 1.557, draw: morph, sfx: 'pop', wave: 'sine' },
-    /* 3 巨大な歯車：1文字が次の文字を回し、AがPを回す。最後に引くと、機械まるごとが次のPの穴の中にある。 */ { top: 2.369, draw: gears, sfx: 'clank', wave: 'sawtooth' },
-    /* 4 玉の仕掛け：1つの玉がP・D・C・Aを順に動かし、Aに打ち上げられてPへ戻る。 */ { top: 1.657, draw: toy, sfx: 'wood', wave: 'triangle' },
-    /* 5 終わらない穴：Pの穴の奥にD、その奥にC、Aと世界が続く。Aを抜けると、またPの前に出る。 */ { top: 1.675, draw: hole, sfx: 'whoosh', wave: 'sawtooth' },
-    /* 6 登り続ける塔：塔の4つの面がP・D・C・A。1周で1階上がり、街から宇宙へ。その上は、また1階の街。 */ { top: 1.49, draw: tower, sfx: 'step', wave: 'square' },
-    /* 7 1日がめぐる：Pは朝、Dは昼、Cは夕方、Aは夜。1日ごとに街が育ち、夜が明けるとPに戻る。 */ { top: 2.367, draw: planet, sfx: 'bell', wave: 'sine' },
-    /* 8 回るレコード：針がP・D・C・Aを通るたびに音が鳴る。1周ごとに楽器が増え、曲になる。 */ { top: 1.335, draw: record, sfx: 'scratch', wave: 'square' },
-    /* 9 地味な図の暴走：よくあるPDCAの図が加速し、資料を巻きこんで爆発する。何事もなかったように元へ戻る。 */ { top: 1.706, draw: dull, sfx: 'glitch', wave: 'sawtooth' },
-    /* 10 ボブスレー：次の文字が後ろから追いつき、前の文字を押し出す。最後は4文字で飛んで輪になり、着地する。 */ { top: 1.678, draw: bob, sfx: 'whoosh', wave: 'square' }
+    /* 1 食べ合い：次の文字が前の文字を食べて大きくなる。最後は小さなPが巨大なAを丸のみし、吐き出してまた始まる。 */ { music: 'toy', draw: eat, sfx: 'bite' },
+    /* 2 変身：1つのやわらかい玉が、P・D・C・Aと形を変え続ける。最後は4つに分かれて1周し、Pに戻る。 */ { music: 'sky', draw: morph, sfx: 'pop' },
+    /* 3 巨大な歯車：1文字が次の文字を回し、AがPを回す。最後に引くと、機械まるごとが次のPの穴の中にある。 */ { music: 'machine', draw: gears, sfx: 'clank' },
+    /* 4 玉の仕掛け：1つの玉がP・D・C・Aを順に動かし、Aに打ち上げられてPへ戻る。 */ { music: 'toy', draw: toy, sfx: 'wood' },
+    /* 5 終わらない穴：Pの穴の奥にD、その奥にC、Aと世界が続く。Aを抜けると、またPの前に出る。 */ { music: 'neon', draw: hole, sfx: 'whoosh' },
+    /* 6 登り続ける塔：塔の4つの面がP・D・C・A。1周で1階上がり、街から宇宙へ。その上は、また1階の街。 */ { music: 'chase', draw: tower, sfx: 'step' },
+    /* 7 1日がめぐる：Pは朝、Dは昼、Cは夕方、Aは夜。1日ごとに街が育ち、夜が明けるとPに戻る。 */ { music: 'sky', draw: planet, sfx: 'bell' },
+    /* 8 回るレコード：針がP・D・C・Aを通るたびに音が鳴る。1周ごとに楽器が増え、曲になる。 */ { music: 'swing', draw: record, sfx: 'scratch' },
+    /* 9 地味な図の暴走：よくあるPDCAの図が加速し、資料を巻きこんで爆発する。何事もなかったように元へ戻る。 */ { music: 'machine', draw: dull, sfx: 'glitch' },
+    /* 10 ボブスレー：次の文字が後ろから追いつき、前の文字を押し出す。最後は4文字で飛んで輪になり、着地する。 */ { music: 'chase', draw: bob, sfx: 'whoosh' }
   ];
   function draw(x, n, t, k) { x.save(); x.beginPath(); x.rect(0, 0, W, H); x.clip(); x.globalAlpha = 1; team = k.T; EDGE = k.edge; SIDE = k.side; LIST[n].draw(x, beat(t), k); x.restore(); }
 
-  /* ----- 音。1本8秒を先に作っておき、絵と同じ長さでくり返す。周が進むほど楽器が増える ----- */
-  async function sound(n, OAC, { voice, rate = 44100 } = {}) { // AudioBuffer を返す。voice は締めに重ねる声
-    const L = LIST[n], TAIL = 1, ac = new OAC(1, (LEN + TAIL) * rate, rate), bus = ac.createDynamicsCompressor(); bus.threshold.value = -9; bus.connect(ac.destination);
+  // 同じ8秒でも絵の動きに合わせて和声、旋律、楽器と拍の取り方を変える。
+  // 左から4つの低音、各文字の主音、主音に応える音、楽器。
+  const SCORES = {
+    toy:      [[36,41,43,36], [72,69,71,76], [79,72,74,72], 'wood'],
+    machine:  [[38,38,41,36], [62,69,65,67], [74,72,69,64], 'pluck'],
+    chase:    [[40,36,43,38], [67,72,71,69], [76,79,74,78], 'reed'],
+    sky:      [[41,40,38,36], [69,67,65,64], [76,74,72,67], 'glass'],
+    swing:    [[38,43,36,45], [65,71,64,67], [69,65,71,73], 'key'],
+    neon:     [[33,41,36,43], [72,69,67,71], [76,72,76,74], 'pluck'],
+    parade:   [[38,43,45,38], [74,71,69,66], [69,67,73,74], 'reed'],
+    festival: [[38,41,43,36], [62,65,67,72], [69,72,74,79], 'pluck'],
+    cafe:     [[41,43,40,45], [64,62,67,64], [69,71,71,72], 'key'],
+    ink:      [[38,34,36,38], [62,65,67,69], [69,70,72,74], 'pluck']
+  };
+  function music(ac, bus, style, t, j, len) {
+    const { note, chord, drum, rim, hat } = Tune.band(ac, bus, LEN);
+    const [roots, line, reply, instrument] = SCORES[style];
+    const i = j % 4, lap = j >> 2, root = roots[i], key = line[i], answer = reply[i];
+    if (j === 12) {
+      drum(t, style === 'cafe' || style === 'sky' ? .5 : 1);
+      chord(t, [root,root+12,key,answer], .16, .84, instrument, .045);
+      return;
+    }
+    const play = (offset, k, v, d, sound = instrument) => note(t + offset*len, k, v, d*len, sound);
+    const bass = () => play(0, root, .32, .76, 'bass');
+    switch (style) {
+      case 'sky': // 水、空、光。長く重なる音と、少し遅れるきらめき
+        chord(t, [root+12,key-12,answer-12], .092, len*1.45, 'pad', .03);
+        play(0, key, .17, 1.21); play(.5, answer, .116, .93);
+        if (lap) play(.75, key+12, .08, .65);
+        break;
+      case 'ink': // 筆の音や砂の隙間に低い太鼓と爪弾き
+        drum(t, .96); play(0, root+12, .145, 1.5, 'pad');
+        play(.08, key, .21, .84);
+        if (i%2 || lap) play(.64, answer, .15, .45);
+        break;
+      case 'swing': case 'cafe': // レコードは周ごとに演奏者を足す。ラテは静かな鍵盤
+        bass(); play(0, key, .16, .67);
+        if (style === 'cafe' || lap) {
+          chord(t+len/3, [root+19,key,answer], .074, len*.42, 'key');
+          play(2/3, answer, .125, .42, style === 'swing' ? 'reed' : 'key');
+        }
+        if (style === 'swing') { drum(t,.83); if (lap) rim(t+len*.5,.9); }
+        else if (!lap) hat(t+len*.5,.45);
+        if (lap < 2) play(.5, root+7, .18, .34, 'bass');
+        break;
+      case 'toy': case 'parade': // 木のおもちゃは弾ませ、回転木馬には三拍子
+        bass(); play(0, key, .17, .52);
+        if (style === 'toy') {
+          rim(t+len*.5, .57); play(.35, answer, .144, .35);
+          play(.75, key-12, .125, .24);
+        } else {
+          drum(t,.88);
+          for (const f of [1/3,2/3]) chord(t+len*f,[answer-12,key],.087,len*.28,'wood');
+        }
+        if (lap) play(.5, key+12, .08, .34, 'glass');
+        break;
+      case 'festival':
+        drum(t,1.12); play(0, root+12, .25, .72, 'bass');
+        play(.06,key,.18,.6); play(.58,answer,.155,.49);
+        rim(t+len*.75,.9);
+        if (!lap || j%2) { drum(t+len*.375,.73); play(.38,key+12,.09,.32,'wood'); }
+        break;
+      case 'machine': case 'neon': case 'chase': {
+        const hard = style === 'machine', run = style === 'chase';
+        drum(t, 1.05); play(0, root, .34, .51, 'bass');
+        play(.5, root+(hard ? 0 : 12), .24, .41, 'bass');
+        play(0, key, .177, .54);
+        if (hard) { rim(t+len*.5); play(.75, answer-12,.16,.22,'wood'); }
+        else if (run) { drum(t+len*.625,.88); play(.375, answer,.147,.37); rim(t+len*.75,.86); }
+        else { chord(t,[key-12,answer-12],.1,len,'pad'); play(.5,answer,.145,.41); }
+        if (lap < 2) for (const q of [.25,.75]) hat(t+q*len,.85);
+        if (lap || !hard) play(.75, key+12,.088,.25,'glass');
+        break;
+      }
+    }
+  }
+
+  // 声は曲・効果音と別に送る。最後の一語の長さに合わせ、伴奏だけを先に下げる。
+  function sound(n, OAC, { voice, rate = Tune.SR } = {}) {
+    const L = LIST[n], ac = new OAC(1, LEN * rate, rate);
+    const end = Tune.output(ac, ac.destination, true);
+    const bed = ac.createGain(), bus = ac.createGain();
+    bed.connect(end); bus.gain.value = .48; bus.connect(bed);
     const nb = ac.createBuffer(1, rate, rate), nd = Float32Array.from({ length: rate }, (_, j) => rnd(j, 3) * 2 - 1); nb.copyToChannel(nd, 0);
-    const amp = (t, v, l) => { const g = ac.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(v, t + .004); g.gain.exponentialRampToValueAtTime(.0006, t + l); g.connect(bus); return g; };
+    const amp = (t, v, l) => { const g = ac.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .004); g.gain.exponentialRampToValueAtTime(.0001, t + l); g.gain.linearRampToValueAtTime(0, t + l + .002); g.connect(bus); return g; };
     const osc = (type, a, z, t, l, v, slide = l) => { const o = ac.createOscillator(); o.type = type; o.frequency.setValueAtTime(a, t); if (z !== a) o.frequency.exponentialRampToValueAtTime(z, t + slide); o.connect(amp(t, v, l)); o.start(t); o.stop(t + l + .02); };
     const hiss = (type, a, z, t, l, v, Q = 1) => { const s = ac.createBufferSource(), f = ac.createBiquadFilter(); s.buffer = nb; f.type = type; f.Q.value = Q; f.frequency.setValueAtTime(a, t); f.frequency.exponentialRampToValueAtTime(z, t + l); s.connect(f); f.connect(amp(t, v, l)); s.start(t); s.stop(t + l + .02); };
-    const hz = m => 440 * 2 ** ((m - 69) / 12), ROOT = [41, 43, 45, 48], up = [0, 0, 12];
     const FX = L.fx ? t => L.fx(t, osc, hiss) : {
       bite: t => { hiss('lowpass', 2600, 300, t, .12, .8); osc('square', 210, 60, t, .13, .35); osc('sine', 300, 90, t + .07, .2, .4); },
       pop: t => { osc('sine', 180, 900, t, .14, .6); osc('sine', 1400, 500, t + .05, .12, .2); },
@@ -466,25 +546,21 @@ window.Ideas = (() => {
       glitch: t => { osc('sawtooth', 90, 340, t, .16, .32); hiss('highpass', 3000, 6000, t, .06, .35); }
     }[L.sfx];
     BEATS.forEach((t, j) => {
-      const len = (BEATS[j + 1] || LEN) - t, i = j % 4, lap = j === 12 ? 2 : j >> 2, quiet = L.draw === dull && j < 2;
-      if (quiet) { osc('sine', 880, 880, t, .12, .12); return; } // 地味な図は、わざと小さな電子音だけで始める
-      FX(t); osc('sine', 150, 44, t, .24, .85, .12); const N = Math.round(len / .125);
-      osc(L.wave, hz(ROOT[i] + 24 + up[lap]), hz(ROOT[i] + 24 + up[lap]), t, Math.min(.5, len), .13);
-      for (let q = 0; q < N; q++) { const T = t + q * .125; if (q % 2 === 0) osc('sawtooth', hz(ROOT[i] - (q % 4 ? 0 : 12) + 12), hz(ROOT[i] - (q % 4 ? 0 : 12) + 12), T, .12, .1);
-        if (lap > 0 || q % 4 === 2) hiss('highpass', 7000, 8000, T, .04, .12 + .05 * lap); if (lap > 0 || j === 12) osc('square', hz(ROOT[i] + 24 + [0, 7, 12, 16][q % 4]), hz(ROOT[i] + 24 + [0, 7, 12, 16][q % 4]), T, .1, .055); }
-      if (lap && i % 2) hiss('highpass', 1600, 1200, t, .15, .32);
+      // 資料の図が暴走する前だけ、静かな電子音にする。
+      if (L.draw === dull && j < 2) { osc('sine', 880, 880, t, .14, .21); return; }
+      FX(t);
+      music(ac, bed, L.music, t, j, (BEATS[j+1] || LEN)-t);
     });
-    [0, 4, 7, 12].forEach((m, j) => { osc('triangle', hz(65 + m), hz(65 + m), 7 + j * .07, .9, .16); }); hiss('highpass', 4000, 7000, 7, .8, .28); hiss('bandpass', 300, 5000, 5.4, 1.5, .001 + .12);
-    const all = await Tune.render(ac);
-    // 端末によっては合成した音を読み出すと雑音が混ざるので、もう一度流して仕上げる。8秒を越えた余韻は先頭に重ね、つなぎ目が切れないようにする
-    const c = new OAC(1, LEN * rate, rate), end = Tune.output(c, c.destination, true), bed = c.createGain(), pre = c.createGain(), soft = c.createWaveShaper();
-    soft.curve = Float32Array.from({ length: 2049 }, (_, j) => Math.tanh((j / 1024 - 1) * 3.4)); pre.gain.value = 1 / L.top; pre.connect(soft); soft.connect(bed); bed.connect(end); bed.gain.value = .85;
-    for (const [from, len] of [[0, LEN], [LEN, TAIL]]) { const s = c.createBufferSource(); s.buffer = all; s.connect(pre); s.start(0, from, len); }
-    if (voice) { // 締めに声を重ねる。その間は曲を小さくする
-      const s = c.createBufferSource(), g = c.createGain(), t = Math.max(0, LEN - voice.duration - .02); s.buffer = voice; g.gain.value = 1.5; s.connect(g); g.connect(end); s.start(t);
-      bed.gain.setValueAtTime(.85, t - .08); bed.gain.linearRampToValueAtTime(.26, t + .02); bed.gain.setValueAtTime(.26, LEN - .1); bed.gain.linearRampToValueAtTime(.85, LEN);
+    bed.gain.setValueAtTime(1, 0);
+    if (voice) {
+      const s = ac.createBufferSource(), g = ac.createGain(), t = Math.max(0, LEN - voice.duration - .04);
+      s.buffer = voice; g.gain.value = 1.28; s.connect(g); g.connect(end); s.start(t);
+      bed.gain.setValueAtTime(1, Math.max(0,t-.09));
+      bed.gain.linearRampToValueAtTime(.32, t);
     }
-    return Tune.render(c);
+    bed.gain.setValueAtTime(voice ? .32 : 1, LEN-.14);
+    bed.gain.linearRampToValueAtTime(0, LEN-.02);
+    return Tune.render(ac);
   }
 
   /* ===== 横長 =====

@@ -30,15 +30,26 @@ const Rule = (() => {
   /* 強み：新しい事業を始めるたびに、3つから1つ選ぶ。3つは必ず違う種類（1文字目）。組み合わせると強くなるものがある */
   const CARD = ['s1', 's2', 's3', 'g1', 'g2', 'g3', 'b1', 'b2', 'b3', 'b4'], has = (d, k) => d.card.includes(k), any = (a, rnd) => a[Math.min(a.length - 1, Math.floor(rnd() * a.length))];
   const owe = d => d.n - d.card.length;
-  function offer(d, rnd = Math.random) { if (owe(d) < 1) return null; if (!d.offer) { const left = CARD.filter(k => !has(d, k)), o = []; for (const g of ['s', 'g', 'b']) { const c = left.filter(k => k[0] === g); if (c.length) o.push(any(c, rnd)); } while (o.length < 3) o.push(any(left.filter(k => !o.includes(k)), rnd)); d.offer = o; } return d.offer; }
+  function offer(d, rnd = Math.random) {
+    // 復帰時、すでに選び終えた候補が残っていると、選択画面がないままゲームが止まる。
+    if (owe(d) < 1) return d.offer = null;
+    if (!d.offer || new Set(d.offer).size !== 3) {
+      const left = CARD.filter(k => !has(d, k)), o = [];
+      for (const g of ['s', 'g', 'b']) { const c = left.filter(k => k[0] === g); if (c.length) o.push(any(c, rnd)); }
+      while (o.length < 3) o.push(any(left.filter(k => !o.includes(k)), rnd));
+      d.offer = o;
+    }
+    return d.offer;
+  }
   function choose(d, k) { if (!d.offer || !d.offer.includes(k)) return false; d.card.push(k); d.offer = null; return true; }
   const asking = d => !!d.ev && !d.ev.s, just = d => TAP.just * (has(d, 'b1') ? 1.5 : 1);
   const golden = (d, rnd) => { let n = 12; while (n < 30 && rnd() > .06) n++; d.gold = Math.max(d.hit, Math.floor(d.at * 4)) + n; }; // 次の金の文字。平均で22文字に1回ほど、遅くても30文字以内
   function tap(d, rnd = Math.random) {
     const x = d.at * 4, k = Math.round(x), off = x - k; if (asking(d) || k < 1 || k <= d.hit) return null; // 同じ文字の2度押しは数えない
     d.hit = k; const gold = k === d.gold; if (gold) golden(d, rnd);
-    if (Math.abs(off) > TAP.good) { if (d.hot > 0) return { t: 'free' }; const had = d.pot; d.pot = has(d, 'b3') ? Math.floor(had / 2) : 0; d.run = 0; return { t: off < 0 ? 'early' : 'late', lost: had - d.pot }; }
-    const best = Math.abs(off) <= just(d); d.run++; d.top = Math.max(d.top, d.run);
+    const delta = Math.abs(off) - Number.EPSILON * x; // 枠の端で、小数の引き算による丸め誤差を除く
+    if (delta > TAP.good) { if (d.hot > 0) return { t: 'free' }; const had = d.pot; d.pot = has(d, 'b3') ? Math.floor(had / 2) : 0; d.run = 0; return { t: off < 0 ? 'early' : 'late', lost: had - d.pot }; }
+    const best = delta <= just(d); d.run++; d.top = Math.max(d.top, d.run);
     const v = sale(d) * (TAP.drip * Math.min(d.run, TAP.cap) * (best ? TAP.best : 1) * (has(d, 'b2') ? 1.5 : 1) * (has(d, 's3') && d.fast > 0 ? 1.5 : 1) + (gold ? TAP.gold : 0));
     const add = Math.max(1, Math.round(v)), hot = d.run % TAP.cap === 0; d.pot += add; if (hot) d.hot = has(d, 'b4') ? 16 : TAP.hot; return { t: best ? 'just' : 'good', add, gold, hot, c: k % 4 };
   }
@@ -50,13 +61,14 @@ const Rule = (() => {
     let v = 0; const hot = rnd() < .5 ? 0 : 1; for (let i = 0; i < 5; i++) v += (rnd() < SURE ? hot : 1 - hot) ? 1 : 0; // v＝5件の声のうち、2つめの客の数
     d.ev = { k, s: 0, t: ASK, pick: 0, hot, v }; d.seen++; d.last = k;
   }
-  function pick(d, i) { const e = d.ev; if (!e || e.s || !(i in COST[e.k])) return false; const c = fee(d, i); if (d.cash < c) return false; d.cash -= c; e.pick = i; e.s = 1; e.t = NONE[e.k] === i ? .01 : e.k === 'wind' ? RUN + 2 : RUN; return true; }
+  const choiceIndex = (k, i) => Number.isInteger(i) && i >= 0 && i < COST[k].length;
+  function pick(d, i) { const e = d.ev; if (!e || e.s || !choiceIndex(e.k, i)) return false; const c = fee(d, i); if (d.cash < c) return false; d.cash -= c; e.pick = i; e.s = 1; e.t = NONE[e.k] === i ? .01 : e.k === 'wind' ? RUN + 2 : RUN; return true; }
   // 結末で見せる、上場までの記録。time＝回していた秒数、all＝全事業のサイクル、bold / asks＝強気に出た数 / 判断した数
   const mark = d => ({ time: Math.floor(d.time), cyc: d.all, bold: d.bold, asks: d.asks, part: d.part });
   function judge(d) { const e = d.ev; if (!['ad', 'rail', 'press'].includes(e.k) && !(e.k === 'season' && e.hot)) return; d.asks++; if (e.k === 'rail' ? !e.pick : e.pick) d.bold++; }
   const fill = d => Object.assign(d, { ev: d.ev || null, gap: d.gap ?? 8, seen: d.seen || 0, last: d.last || '',
     part: d.part ?? +(d.time === undefined && !!(d.cyc || d.n)), time: d.time ?? 0, all: d.all ?? d.cyc, bold: d.bold || 0, asks: d.asks || 0, rest: d.rest || 0, pot: d.pot || 0, run: d.run || 0, top: d.top || 0, hot: d.hot || 0, hit: d.hit ?? Math.floor((d.at || 0) * 4) + 1, gold: d.gold ?? Math.floor((d.at || 0) * 4) + 12, card: d.card || [], offer: d.offer || null, past: d.past || Array(d.n).fill(OLD), end: d.end || (d.clear ? mark({ time: 0, all: d.cyc, bold: 0, asks: 0, part: 1, ...d }) : null) }); // 出来事や結末がなかったころの記録。part＝途中から数え始めた
-  const make = () => fill({ rev: 1, cash: 0, n: 0, sum: 0, lv: 0, wear: 0, cyc: 0, fast: 0, at: 0, sec: 0, clear: 0 });
+  const make = () => fill({ rev: 1, cash: 0, n: 0, sum: 0, lv: 0, wear: 0, cyc: 0, fast: 0, at: 0, hit: 0, sec: 0, clear: 0 });
   const pay = (i, lv) => SALE * GAIN[lv] * PJ[i].unit * TWICE; // 事業iをレベルlvで離れたあと、自動で入る額。摩耗がないときのDo2周ぶん
   const income = d => PJ.slice(0, d.n).reduce((a, p, i) => a + pay(i, d.past[i]), 0) * (has(d, 'g3') ? 1.5 : 1);
   const full = d => SALE * GAIN[d.lv] * PJ[d.n].unit, sale = d => Math.round(full(d) * (100 - d.wear) / 100 * mult(d) * (d.fast > 0 && has(d, 's2') ? 1.3 : 1) * (d.wear <= CLEAN && has(d, 'g1') ? 1.4 : 1) * (d.hot > 0 ? TAP.gain : 1));
@@ -81,7 +93,12 @@ const Rule = (() => {
     if (!d.ev) { if ((d.gap -= dt) <= 0) { begin(d, rnd); ev.push({ t: 'ask' }); } }
     else { const g = gust(d); d.ev.t -= dt; if (d.ev.t > 0) { if (g !== gust(d)) ev.push({ t: 'gust', g: gust(d) }); } else if (!d.ev.s) { pick(d, 0); ev.push({ t: 'auto-pick' }); } else { ev.push({ t: 'done', k: d.ev.k }); d.ev = null; d.gap = GAP; } }
     if (asking(d)) d.hit = Math.max(d.hit, Math.floor(d.at * 4) + 1); // 質問が出ている間は、タップを休む。終わった直後の1文字も数えない
-    for (const k = Math.floor(d.at * 4 + .5); d.hit < k - 1;) { d.hit++; if (d.hit === d.gold) golden(d, rnd); if (d.run && !(d.hot > 0)) { d.run = 0; ev.push({ t: 'skip' }); } } // 押さずに通りすぎた。たまったぶんは残り、続けた数だけ0に戻る
+    // 復帰時に位置の記録がずれていても、通り過ぎた文字を1つずつ数え直さない。
+    const passed = Math.round(d.at * 4) - 1;
+    if (d.hit < passed) {
+      d.hit = passed;
+      if (d.run && !(d.hot > 0)) { d.run = 0; ev.push({ t: 'skip' }); } // たまったぶんは残り、続けた数だけ0に戻る
+    }
     if (d.gold <= d.hit) golden(d, rnd);
     if (d.n && (d.sec += dt) >= EVERY) { d.sec %= EVERY; const v = income(d); d.cash += v; ev.push({ t: 'auto', add: v }); }
     if (!had && ready(d)) ev.push({ t: 'ready' });
@@ -92,7 +109,7 @@ const Rule = (() => {
   const valid = d => !!d && typeof d === 'object' && [d.rev, d.cash, d.sum, d.cyc].every(whole) && whole(d.n) && d.n < PJ.length && whole(d.lv) && d.lv < GAIN.length && whole(d.wear) && d.wear <= WORST && real(d.fast, LONG) && real(d.sec, 10) && real(d.at, 1e9) && [0, 1].includes(d.clear) && [d.all, d.bold, d.asks].every(v => v === undefined || whole(v)) && (d.time === undefined || real(d.time, 1e10)) && (!d.end || [d.end.time, d.end.cyc, d.end.bold, d.end.asks].every(whole)) &&
     [d.pot, d.run, d.top, d.hit, d.gold].every(v => v === undefined || whole(v)) && (d.hot === undefined || real(d.hot, 16)) && (d.card === undefined || Array.isArray(d.card) && d.card.length <= d.n && new Set(d.card).size === d.card.length && d.card.every(k => CARD.includes(k))) && (!d.offer || Array.isArray(d.offer) && d.offer.length === 3 && d.offer.every(k => CARD.includes(k) && !(d.card || []).includes(k))) &&
     (d.rest === undefined || whole(d.rest) && d.rest < SLOW) && (d.past === undefined || Array.isArray(d.past) && d.past.length === d.n && d.past.every(v => whole(v) && v < GAIN.length)) && (d.gap === undefined || Number.isFinite(d.gap) && Math.abs(d.gap) <= 60) && (d.seen === undefined || whole(d.seen)) && (!d.last || EV.includes(d.last)) &&
-    (!d.ev || EV.includes(d.ev.k) && [0, 1].includes(d.ev.s) && [0, 1].includes(d.ev.hot) && whole(d.ev.v) && d.ev.v <= 5 && d.ev.pick in COST[d.ev.k] && real(d.ev.t, 60));
+    (!d.ev || EV.includes(d.ev.k) && [0, 1].includes(d.ev.s) && [0, 1].includes(d.ev.hot) && whole(d.ev.v) && d.ev.v <= 5 && choiceIndex(d.ev.k, d.ev.pick) && real(d.ev.t, 60));
   return { PJ, LAP, SALE, FAST, GAIN, UP, EVERY, pay, LIST, WEAR, WORST, make, income, full, sale, price, deny, use, ready, next, invest, tick, valid, ASK, RUN, GUST, SLOW, CLEAN, COST, NONE, mult, gust, fee, TAP, CARD, has, owe, offer, choose, just, tap, bank, asking, quick, pick, judge, fill, rub };
 })();
 const Auto = (() => {
@@ -129,7 +146,7 @@ const Auto = (() => {
     put($('a1'), Lang.num(d.cyc) + Lang.unit(1)); put($('a2'), '+' + yen(Rule.sale(d))); put($('a3'), d.n ? '+' + yen(Rule.income(d)) : '−');
     put($('aw'), d.wear ? msg('a_w', Lang.pct(d.wear)) : msg('a_w0')); $('ax').style.width = 100 - d.wear + '%';
     const max = d.lv >= Rule.UP.length, info = {
-      boost: d.fast > 0 ? msg('c_sec', Math.ceil(d.fast)) : msg('a_b', Rule.FAST.sec, X(Rule.FAST.rate)), heal: msg(d.wear ? 'a_h' : 'a_h0'), level: max ? msg('u_max') : msg('a_l', Lang.num(Rule.GAIN[d.lv]), X(Rule.GAIN[d.lv + 1])) };
+      boost: d.fast > 0 ? msg('c_sec', Math.ceil(d.fast)) : msg('a_b', Rule.quick(d), X(Rule.FAST.rate)), heal: msg(d.wear ? 'a_h' : 'a_h0'), level: max ? msg('u_max') : msg('a_l', Lang.num(Rule.GAIN[d.lv]), X(Rule.GAIN[d.lv + 1])) };
     for (const [k] of KIND) {
       const e = $('ap').querySelector(`[data-k=${k}]`); put(e.children[0], msg(KIND.find(x => x[0] === k)[1]) + (k === 'level' ? ` ${d.lv}` : '')); put(e.children[1], info[k]); put(e.children[2], k === 'level' && max || k === 'heal' && !d.wear ? '' : yen(Rule.price(d, k)));
       const off = !!Rule.deny(d, k); if (e.disabled !== off) e.disabled = off;
@@ -224,6 +241,6 @@ const Auto = (() => {
   }
   // 画面に渡す4文字の位置とヒビ。u＝見た目が同じ速さになる、周の数
   const poses = even => [0, 1, 2, 3, ...(d.ev && d.ev.s && d.ev.k === 'foe' && !d.ev.pick ? [4] : [])].map(c => ({ c, th: even(d.at - (c > 3 ? .875 : c / 4)), ph: .62, dir: -1, w: -1, give: +(c < 4 && d.wear >= 25), take: +(c < 4 && d.wear >= 50), st: 'run' }));
-  const place = x => Rule.valid(x) && x.sum + x.cyc > 0 ? msg('c_prj', PJ[x.n].k) : ''; // ホームに出す、いまの事業
-  return { place, met() { d.met = 1; store(true); }, init, open, restart, tick, poses, close(send = true) { if (d) store(send); }, cycles: () => d ? d.cyc : 0, fast: () => !!d && d.fast > 0, hot: () => !!d && d.hot > 0, calm: () => !!d && !d.offer && !Rule.asking(d) };
+  const place = x => Rule.valid(x) && (x.n || x.sum || x.cyc || x.pot) ? msg('c_prj', PJ[x.n].k) : ''; // ホームに出す、いまの事業
+  return { place, met() { d.met = 1; store(true); }, init, open, restart, tick, poses, close(send = true) { if (d) store(send); }, phase: () => d ? d.at : 0, cycles: () => d ? d.cyc : 0, fast: () => !!d && d.fast > 0, hot: () => !!d && d.hot > 0, calm: () => !!d && !d.offer && !Rule.asking(d) };
 })();

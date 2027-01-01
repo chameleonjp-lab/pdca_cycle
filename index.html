@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>PDCAサイクルを回そう</title>
-<meta name="claude:search" content="PDCAサイクルを回そう。円いボブスレーコースにP・D・C・Aの立体文字を1文字ずつスワイプで流すブラウザゲーム。ぶつかるとヒビが入り、Doが1周するたび売上が増え、最後に回数と売上、上司ふうの一言が出る。売上は貯金になり、ショップで文字・側面・影・コース・縁・真ん中の台の色を買って自由に変えられる。20の構成を見くらべる画面もある。その色と21の構成でPDCAのアニメーション動画を作り、共有して写真などに保存できる。白黒の3D画面。画面は15言語から選べる。PDCA bobsled swipe game with shop and video maker, in 15 languages.">
+<meta name="claude:search" content="PDCAサイクルを回そう。円いボブスレーコースにP・D・C・Aの立体文字を1文字ずつスワイプで流すブラウザゲーム。ぶつかるとヒビが入り、Doが1周するたび売上が増え、最後に回数と売上、上司ふうの一言が出る。売上は貯金になり、ショップで文字・側面・影・コース・縁・真ん中の台の色を買って自由に変えられる。50の構成を見くらべる画面もある。その色と51の構成でPDCAのアニメーション動画を作り、共有して写真などに保存できる。白黒の3D画面。画面は15言語から選べる。PDCA bobsled swipe game with shop and video maker, in 15 languages.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="canonical" href="https://chameleonjp.com/pdca_cycle/">
 <style>
@@ -201,7 +201,7 @@ noscript{color:white;position:fixed;top:0;z-index:30}
     const touch = e.touches[0];
     if (!touch || e.target.closest('button,a,select,input,label,video')) return;
     const edge = touch.clientX <= 24 || touch.clientX >= innerWidth - 24;
-    if (edge || e.target.closest('#stage,header,footer,#box')) prevent(e);
+    if (edge || e.target.closest('#stage,header,body:not(.nums) footer,#box')) prevent(e);
   }, options);
 })();
 </script>
@@ -261,7 +261,7 @@ noscript{color:white;position:fixed;top:0;z-index:30}
   function load(path) {
     return new Promise((ok, reject) => {
       const css = path.endsWith('.css'), el = document.createElement(css ? 'link' : 'script');
-      const url = path + '?v=12';
+      const url = path + '?v=13';
       if (css) { el.rel = 'stylesheet'; el.href = url; }
       else { el.async = false; el.src = url; }
       el.onload = () => { progress(60 * ++count / files.length); ok(); };

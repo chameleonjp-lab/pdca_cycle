@@ -107,8 +107,8 @@ const Snd = (() => {
   let ac, master, out, bus, src = null, gains = [], on = true, who = 'nemoF';
   let seen = 0, seenAt = 0, stuck = false, told = 0, low = 0, mode = 'home';
   let preview = 0, voices = [], yell = [], reactionEnd = 0, nextWord = 0;
-  const recent = new Map(), parts = [], reactions = [], themes = {}, said = {};
-  const supported = !!(Tune.OAC && (window.AudioContext || window.webkitAudioContext));
+  const recent = new Map(), parts = [], business = [], reactions = [], themes = {}, said = {};
+  let supported = !!(Tune.OAC && (window.AudioContext || window.webkitAudioContext));
   try { const w = localStorage.getItem('pdca-voice'); if (VS.some(v => v[0] === w)) who = w; } catch {}
   function decode(context, code) {
     const bytes = Uint8Array.from(atob(code), c => c.charCodeAt(0));
@@ -120,7 +120,9 @@ const Snd = (() => {
   async function prepare(report) {
     if (!supported) { on = false; report(1); return; }
     let completed = 0;
-    const advance = () => report(++completed / (VS.length * CH.length + window.LINES.length + 6));
+    const screens = ['home','result','shop','story'];
+    const total = VS.length * CH.length + window.LINES.length + 4 + 3 + screens.length;
+    const advance = () => report(++completed / total);
     const o = new Tune.OAC(1, 1, Tune.SR);
     for (const [w] of VS) for (const k of CH) {
       said[w+k] = await decode(o,VOICE[w][k]); advance();
@@ -132,13 +134,14 @@ const Snd = (() => {
     }
     // 合成後の波形をJSに読み出すと、端末によっては雑音が混ざる。音声バッファをそのまま共有。
     for (let n=0; n<4; n++) { parts[n] = await Tune.part(n); advance(); }
-    for (const key of ['home','result']) { themes[key] = await Tune.theme(key); advance(); }
+    for (let n=0; n<3; n++) { business[n] = await Tune.business(n, Rule.LAP); advance(); }
+    for (const key of screens) { themes[key] = await Tune.theme(key); advance(); }
   }
 
   // 曲・声・効果音を画面ごとにまとめる。遷移時は予約中の音も含めて短くフェードする。
   function stop() {
     preview++; recent.clear(); low = nextWord = reactionEnd = 0;
-    voices = []; yell = [];
+    voices = []; yell = []; line = []; turn++;
     if (!out) return;
     const old = out, t = ac.currentTime;
     old.gain.setTargetAtTime(0, t, .012);
@@ -146,11 +149,12 @@ const Snd = (() => {
     setTimeout(() => old.disconnect(), 150);
     out = bus = src = null; gains = [];
   }
+  const musicLevel = () => mode === 'play' ? .79 : mode === 'story' ? .64 : .88;
   function connect() {
     if (!on || !ac || out || mode === 'movie') return;
     out = ac.createGain(); out.connect(master);
     bus = ac.createGain(); bus.connect(out);
-    bus.gain.value = mode === 'play' ? .5 : .68;
+    bus.gain.value = musicLevel();
     if (themes[mode]) {
       const s = ac.createBufferSource();
       s.buffer = themes[mode]; s.loop = true; s.connect(bus);
@@ -186,11 +190,11 @@ const Snd = (() => {
   }
   function duck(d) {
     if (!bus) return;
-    const g = bus.gain, t = ac.currentTime, level = mode === 'play' ? .5 : .68;
+    const g = bus.gain, t = ac.currentTime, level = musicLevel();
     low = Math.max(low, t + d);
     const v = g.value;
     g.cancelScheduledValues(t); g.setValueAtTime(v,t);
-    g.setTargetAtTime(level*.4,t,.018); g.setTargetAtTime(level,low,.12);
+    g.setTargetAtTime(level * (mode === 'story' ? .28 : .45),t,.018); g.setTargetAtTime(level,low,.12);
   }
   function fadeVoice(o) {
     const t = ac.currentTime;
@@ -238,32 +242,42 @@ const Snd = (() => {
       if (preview === token && mode === 'home') say(i,w);
     },i*680));
   }
-  function play(n, v, fast) {
+  function play(n, v, fast, phase) {
     if (!on || !ac || !out || mode !== 'play') return;
     const now = performance.now();
     if (ac.currentTime !== seen) { seen = ac.currentTime; seenAt = now; stuck = false; }
     else if (seenAt && now - seenAt > 1500 && !document.hidden) { stuck = true; seenAt = now; ac.resume().catch(() => {}); }
     if (!document.hidden && ac.currentTime === seen && now - seenAt > 700) ac.resume().catch(() => {});
+    const auto = phase !== undefined;
     if (!src) {
-      if (parts.length < 4) return;
-      const t = ac.currentTime + .03;
-      src = parts.map((b, i) => {
+      const t = ac.currentTime + .03, offset = auto ? (phase % 2) * Rule.LAP : 0;
+      src = (auto ? business : parts).map((b, i) => {
         const s = ac.createBufferSource(), g = ac.createGain();
         s.buffer = b; s.loop = true; g.gain.value = i ? 0 : 1;
-        s.connect(g); g.connect(bus); s.start(t); gains.push({ g, v: i ? 0 : 1 }); return s;
+        s.connect(g); g.connect(bus);
+        if (!i && offset) { g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(1,t+.024); }
+        s.start(t, offset); gains.push({ g, v: i ? 0 : 1 }); return s;
       });
     }
     gains.forEach((e, i) => { const w = !i || n > i ? 1 : 0; if (w !== e.v) { e.v = w; e.g.gain.setTargetAtTime(w, ac.currentTime, .06); } });
+    if (auto) return; // 加速時は刻みを増やし、音程は保つ
     const r = 1 + Math.round(Math.min(1, v / 20) * 8 + (fast ? 5 : 0)) / 100;
     if (src.r !== r) { src.r = r; src.forEach(s => s.playbackRate.setTargetAtTime(r, ac.currentTime, .3)); }
   }
   function lost() { if (!supported || !on || told > 1 || document.hidden || !(stuck || !ac && Tune.OAC)) return false; told++; return true; }
   return {
-    prepare, supported, talk, quiet, lost, fresh() { told=0; }, wake, say, crash, shut, play, room, pick, fx,
+    async prepare(report) {
+      try { await prepare(report); }
+      catch (error) {
+        console.warn('Audio unavailable', error);
+        on = supported = false; report(1);
+      }
+    },
+    get supported() { return supported; }, talk, quiet, lost, fresh() { told=0; }, wake, say, crash, shut, play, room, pick, fx,
     cash() { fx('cash',0,.06); }, chime() { fx('cycle',0,.23); },
     // 最後の衝突で全員が砕けた場合も、語尾まで鳴らしてから結果に切り替える。
     get reactionLeft() { return ac && yell.length ? Math.max(0,reactionEnd - ac.currentTime) : 0; },
-    finish() { room('result'); fx('finish'); },
+    finish(record) { room('result'); fx(record ? 'record' : 'finish'); },
     get who() { return who; }, get on() { return on; }, get started() { return !!ac; },
     get parts() { return parts.slice(); },
     cycle() { return decode(new Tune.OAC(1,1,Tune.SR),VOICE[who].L); },
@@ -293,12 +307,14 @@ const slot = [...$('slots').children].map(li => ({ li, q: li.querySelector('q'),
 const POWER = [['boost', 'u_b'], ['heal', 'u_h'], ['level', 'u_l']];
 $('pw').innerHTML = POWER.map(([k]) => `<button data-p="${k}" disabled><span></span><small></small></button>`).join('');
 const put = (e, t) => { if (e.textContent !== t) e.textContent = t; };
+// 途中でホームへ戻って商品を買った場合、同じ売上を二度使わせない。旧記録の未精算分も含める。
+const spendable = () => Bank.left() + (S.sales - (S.banked || 0)) - (S.spent - (S.paid || 0));
 function powers() {
   const all = S.next > 3 && !S.over;
   for (const b of $('pw').children) {
     const k = b.dataset.p, v = Core.price(S, k);
     put(b.firstChild, msg(POWER.find(x => x[0] === k)[1]) + (k === 'level' && S.lv[0] ? ' ' + S.lv[0] : '')); put(b.lastChild, v ? `${yen(v)} ×${Core.left(S, k)}` : msg('u_max'));
-    b.disabled = !all || !!Core.deny(S, k); b.classList.toggle('hot', k === 'heal' && !b.disabled && Core.risk(S)); // 次にぶつかると砕けそうなときは、回復を光らせる
+    b.disabled = !all || v > spendable() || !!Core.deny(S, k); b.classList.toggle('hot', k === 'heal' && !b.disabled && Core.risk(S)); // 次にぶつかると砕けそうなときは、回復を光らせる
   }
 }
 let note = '', noteT = 0, noteK = ''; // noteK＝案内の種類（追い越しなら 'pass'）
@@ -367,7 +383,7 @@ function result() {
   $('cm').innerHTML = remark(n, S.rs.filter(o => o.st === 'gone').map(o => o.c), S.sales, Object.keys(S.flip), S.lost, yen).map(t => `<span>${phrase(t)}</span>`).join('');
   const top = Bank.record(S.sales); $('bs').hidden = !top; $('bt').textContent = S.sales > top ? msg('f_new') : msg('f_to', yen(top - S.sales)); $('bs').querySelector('s').style.width = Math.min(100, S.sales / Math.max(1, top) * 100) + '%'; $('bs').classList.toggle('new', S.sales > top); // どれだけ近かったか
   Bank.deposit(true); Run.save(); $('rb').textContent = msg('sav', yen(Bank.left()));
-  $('res').hidden = false; Snd.finish();
+  $('res').hidden = false; Snd.finish(top > 0 && S.sales > top);
   $('retry').focus({ preventScroll: true });
 }
 
@@ -760,16 +776,17 @@ function startGame() {
         $('live').textContent = note;
       }
       else if (e.t === 'stop') Snd.fx('stop');
-      else if (e.t === 'fix') { Snd.fx('confirm'); if (noteT <= .8) hint(msg('u_nf', WORD[2], CH[e.o.c]), 2.2); }
-      else if (e.t === 'kick') { Snd.fx('rise', 3); if (noteT <= .8) hint(msg('u_nk', WORD[3]), 1.8); }
+      else if (e.t === 'fix') { Snd.fx('heal'); if (noteT <= .8) hint(msg('u_nf', WORD[2], CH[e.o.c]), 2.2); }
+      else if (e.t === 'kick') { Snd.fx('boost'); if (noteT <= .8) hint(msg('u_nk', WORD[3]), 1.8); }
       else if (e.t === 'pass') { Snd.fx('pass'); if (noteT <= .8 || noteK === 'pass') hint(msg(e.back ? 'p2' : 'p1', WORD[e.a.c], WORD[e.b.c], rate10(Core.share(S))), 2.2, 'pass'); }
       else if (e.t === 'over') endT = Math.max(1.1, Snd.reactionLeft + .12);
     }
   }
   function power(kind) {
+    if (Core.price(S, kind) > spendable()) return;
     const e = Core.use(S, kind); if (!e) return;
     Ahead.of = null; // 先に計算しておいた結果は、もう使えない
-    kind === 'boost' ? Snd.fx('launch', 0) : kind === 'heal' ? Snd.fx('confirm') : Snd.chime();
+    Snd.fx(kind);
     Koma.show(kind === 'level' && Core.deny(S, 'level') === 'max' ? Lang.list('k_x')[0] : Koma.any({ boost: 'k_b', heal: 'k_h', level: 'k_l' }[kind]));
     S.rs.forEach(o => o.st !== 'gone' && pop('↑＋'[+(kind === 'heal')], o, -34)); Bank.deposit(); Run.save(); // 効いた文字すべてに印を出す
     hint(kind === 'level' ? msg('a_ul', S.lv[1], Lang.times(Core.GAIN[S.lv[1]])) : msg(kind === 'boost' ? 'u_nb' : 'u_nh'), 1.8); $('live').textContent = note;
@@ -786,7 +803,7 @@ function startGame() {
   function place() {
     const b = document.body.classList, nums = !home && !spin && mini;
     b.toggle('mini', !home && mini); b.toggle('nums', nums);
-    const low = innerHeight <= 560; (nums ? $('at1') : stage).append($('hint'), $('goal')); (nums && !low ? $('at2') : stage).append($('tl')); // 横向きの低い画面では、早送りとスキップは盤面の下に置く
+    const low = innerHeight <= 560 && innerWidth >= 500; (nums ? $('at1') : stage).append($('hint'), $('goal')); (nums && !low ? $('at2') : stage).append($('tl')); // 横向きの低い画面では、早送りとスキップは盤面の下に置く
     $('sz').setAttribute('aria-pressed', mini); $('szt').textContent = msg(mini ? 'n_big' : 'n_small'); $('again').textContent = msg('again');
     told = 0; if (view) { fit(); if (!home && !spin) { goal(); ui(); numbers(1e9); told = 0; } }
   }
@@ -813,7 +830,7 @@ function startGame() {
     if (home) { render(t, dt, raw); return; }
     if (spin) { // 事業拡大
       if (Snd.lost()) return hold(msg('hold1'));
-      Auto.tick(dt, t); Snd.play(4, Auto.hot() ? 20 : Auto.fast() ? 14 : 8, Auto.fast() || Auto.hot()); render(t, dt, raw); return;
+      Auto.tick(dt, t); Snd.play(Auto.hot() ? 3 : Auto.fast() ? 2 : 1, 0, false, Auto.phase()); render(t, dt, raw); return;
     }
     acc += dt * rate;
     while (acc >= Core.H) { acc -= Core.H; handle(Core.step(S)); }
@@ -917,7 +934,7 @@ function startGame() {
     const b = e.target.closest('button');
     if (!b || b.disabled || b.hasAttribute('data-sound') || filming) return;
     unlock();
-    if (b.closest('#vs') || b.id === 'sk' || b.id.startsWith('b-') || b.dataset.u) return;
+    if (b.closest('#vs,#pw,#ap,#pc,#ao') || ['sk','tapB','bk'].includes(b.id) || b.id.startsWith('b-') || b.dataset.u) return;
     const back = ['home','shopHome','toHome','mvHome','formatClose','settingsDone'];
     const confirm = ['go','again','retry','hb','ff'];
     Snd.fx(back.includes(b.id) ? 'back' : confirm.includes(b.id) ? 'confirm' : 'tap');
@@ -934,7 +951,7 @@ function startGame() {
   function resumes() { const d = Run.load(), a = Bank.auto(); $('gr').hidden = !d; if (d) $('gr').textContent = msg('m_rs', yen(Core.net(d.S))); const on = Auto.place(a); $('ga').hidden = !on; if (on) $('ga').textContent = msg('m_rs', on); }
   function show(h, plus, auto = false) { if (h && !home && !spin) { Bank.deposit(true); Run.save(0); } if (spin) Auto.close(); spin = auto; home = h; document.body.classList.toggle('auto', auto); document.body.classList.toggle('home', h); document.body.classList.remove('shop'); reset(plus); $('hint').hidden = h; if (h) resumes(); fit(); }
   /* ----- 会話 ----- 話している間は、ゲームを止める。返事は Story の台本しだい */
-  async function scene(scene, ...a) { if (talking) return; talking = true; cancelInput(); Snd.room('home'); try { return await Story[scene](...a); } finally { talking = false; if (spin) Snd.room('play'); } }
+  async function scene(scene, ...a) { if (talking) return; talking = true; cancelInput(); Snd.room('story'); try { return await Story[scene](...a); } finally { talking = false; if (spin) Snd.room('play'); } }
   async function visit(enter, mark) { lines('p'); // 事業拡大のモードに入る前。はじめては社長が訪ねてくる。2回目からは、ひとこと
     if (talking) return; if (Bank.met() ? await scene('again') === undefined : !await scene('first')) return Snd.room('home'); enter(); mark(); lines('m');
   }
@@ -942,7 +959,7 @@ function startGame() {
   const voiced = {}, lines = f => voiced[f] ||= new Promise((ok, ng) => { const s = document.createElement('script'); s.src = `data/talk-${f}.js`; s.onload = ok; s.onerror = () => { s.remove(); ng(); }; document.head.append(s); }).catch(() => { voiced[f] = null; });
   let word = 0;
   async function utter(key, delay) { const my = ++word, t = performance.now(); Snd.quiet(); if (!key) return; await lines(key[0] === 'P' ? 'p' : 'm'); const v = window.TALK?.[key]; if (v && my === word) Snd.talk(v[1], Math.max(0, delay - (performance.now() - t) / 1000)); }
-  Story.init({ fx: k => Snd.fx(k), good: () => Snd.chime(), speak: utter, seconds: key => window.TALK?.[key]?.[0] });
+  Story.init({ fx: k => Snd.fx(k === 'tap' ? 'knock' : k), good: () => Snd.chime(), speak: utter, seconds: key => window.TALK?.[key]?.[0] });
   /* ----- 画面の説明 ----- はじめてのモードでは、始める前に、説明が必要かを聞く。部品を上から順に赤い枠で囲んで説明する。「？」でもう一度見られる */
   const known = new Set(); try { (localStorage.getItem('pdca-guide2') || '').split(',').forEach(k => k && known.add(k)); } catch {}
   const TOUR = (() => {
@@ -956,7 +973,7 @@ function startGame() {
     };
   })();
   async function tour(name, again) { // again＝聞かずに、いつでも出す
-    if (talking || Guide.on || !again && known.has(name)) return; talking = true; cancelInput(); if (!spin) ui(); render(performance.now()); Snd.room('home');
+    if (talking || Guide.on || !again && known.has(name)) return; talking = true; cancelInput(); if (!spin) ui(); render(performance.now()); Snd.room('story');
     try { await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok))); if (again || await Guide.ask(msg('h_ask'), msg('h_yes'), msg('h_no'))) await Guide.open(TOUR[name], msg(name === 'wear' ? 'next' : again && name !== 'tap' ? 'hold' : 'go'), () => { fit(); render(performance.now()); }); }
     finally { talking = false; if (!home) Snd.room('play'); }
     known.add(name); try { localStorage.setItem('pdca-guide2', [...known].join()); } catch {}
@@ -969,7 +986,7 @@ function startGame() {
     const leave = to => { Ending.close(); filming = false; if (peek) { Snd.room('home'); return $('settingsOpen').focus({ preventScroll: true }); } if (to) return show(true); reset(); fit(); board(); $('av').focus({ preventScroll: true }); };
     filming = true; $('eg').hidden = !!peek;
     try {
-      if (!window.CERE) await fetch1('data/ending.js'); if (!window.HAND) await fetch1('data/hand.js'); if (!window.Ending) await fetch1('js/ending.js');
+      if (!window.CERE) await fetch1('data/ending.js'); if (!window.HAND) await fetch1('data/hand.js'); if (!window.Ending) await fetch1('js/ending.js?v=13');
       $('eg').onclick = () => leave(false); $('eh').onclick = () => leave(true); await Ending.open({ stat, snd: Snd, game: lend }); if (!peek) { Bank.ended(stat); replay(); }
     } catch (e) { console.warn('ending', e); filming = false; $('end').hidden = true; if (peek) { $('toEnd').textContent = msg('m_err'); return $('qualitySettings').showModal(); } Snd.room('play'); $('am').textContent = msg('m_err'); }
   }
@@ -978,7 +995,7 @@ function startGame() {
   // はじめての人には全体の説明。前から遊んでいる人には、あとから加わったタップの説明だけ
   async function coach() { if (!known.has('auto')) { await tour('auto'); known.add('tap'); try { localStorage.setItem('pdca-guide2', [...known].join()); } catch {} } else if (!known.has('tap') && Auto.calm()) tour('tap', true); }
   Auto.init({ finale, load: () => Bank.auto(), store: (d, send) => Bank.setAuto(d, send), active: () => spin && !held && !filming && !talking, talk: scene, guide: k => tour(k, true), cycle: board,
-    ask: () => Snd.fx('pass'), lap: c => Snd.say(c), cash: () => Snd.cash(), beat: (i, just) => Snd.fx(just ? 'just' : 'beat', i), slip: big => Snd.fx(big ? 'break' : 'back'), good: () => Snd.chime(), use: k => k === 'boost' ? Snd.fx('launch', 0) : k === 'heal' ? Snd.fx('confirm') : Snd.chime() });
+    ask: () => Snd.fx('ask'), lap: c => Snd.say(c), cash: () => Snd.cash(), beat: (i, just) => Snd.fx(just ? 'just' : 'beat', i), slip: big => Snd.fx(big ? 'loss' : 'miss'), good: () => Snd.chime(), use: k => Snd.fx(k) });
   $('toAuto').onclick = () => visit(() => { show(false, undefined, true); Auto.open(); board(); $('toAuto').blur(); coach(); }, Auto.met);
   addEventListener('pagehide', () => { if (spin) Auto.close(); });
   $('go').onclick = () => { const d = Run.load(); show(false, d ? d.S : undefined); $('go').blur(); if (d) hint(msg('m_ba', msg('again')), 4); tour('play'); };
@@ -1087,8 +1104,8 @@ function startGame() {
     syncQuality();
     if (filming && !busy && !film && !$('mv').hidden && quality.video === 'auto') stand();
   });
-  $('toShop').onclick = () => { openId = null; shop(); document.body.classList.add('shop'); $('items').scrollTop = 0; fit(); };
-  $('shopHome').onclick = () => { document.body.classList.remove('shop'); fit(); };
+  $('toShop').onclick = () => { Snd.room('shop'); openId = null; shop(); document.body.classList.add('shop'); $('items').scrollTop = 0; fit(); };
+  $('shopHome').onclick = () => { Snd.room('home'); document.body.classList.remove('shop'); fit(); };
   Bank.onpaint(() => { view.paint(); if (document.body.classList.contains('shop')) cash('mn', 'mu', Bank.left()); });
 
   /* ----- 動画をつくる ----- */
@@ -1209,7 +1226,9 @@ function startGame() {
         await deadline(ac.resume(), 5000);
         const voice = await deadline(Snd.cycle(), 8000);
         if (job !== me) return;
-        result = await Movie.record({...params, ac, OAC:Tune.OAC, parts:Snd.parts, voice, speak:Snd.on});
+        if (!params.alive()) return stand(msg('m5'));
+        if (!voice) throw new Error('Could not prepare the selected voice');
+        result = await Movie.record({...params, ac, OAC:Tune.OAC, voice, speak:Snd.on});
       }
       if (job !== me) return;
       if (!result || !params.alive()) return stand(msg('m5'));
@@ -1287,8 +1306,14 @@ function startGame() {
 
   /* ----- 言語：選び直したら、その場で作っている文をすべて作り直す ----- */
   function title() { // 題名が画面の幅に入りきらない言語では、入る大きさまで縮める
-    const h = document.querySelector('h1'); h.style.fontSize = ''; const r = document.createRange(), w = Math.max(...[...h.children].map(e => { r.selectNodeContents(e); return r.getBoundingClientRect().width; })), m = h.clientWidth;
-    if (w > m && m) h.style.fontSize = Math.floor(parseFloat(getComputedStyle(h).fontSize) * m / w) + 'px';
+    const h = document.querySelector('h1'); h.style.fontSize = '';
+    if (!h.clientWidth) return;
+    // 低い画面で2つの語が同じ行に並ぶ場合、行全体の幅も確認する。
+    const r = document.createRange();
+    const w = Math.max(h.scrollWidth, ...[...h.children].map(e => {
+      r.selectNodeContents(e); return r.getBoundingClientRect().width;
+    }));
+    if (w > h.clientWidth) h.style.fontSize = Math.floor(parseFloat(getComputedStyle(h).fontSize) * (h.clientWidth-2) / w) + 'px';
   }
   function relang() {
     syncQuality(); resumes();

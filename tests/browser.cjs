@@ -253,6 +253,7 @@ async function soundChecks(){
   await tap('homeSound');await loops(1,20);
   await tap('homeSound');await loops(0,0);
   await tap('homeSound');await loops(1,20);
+  await tap('toShop'); await loops(1, 60/112*16); await tap('shopHome'); await loops(1,20);
   await tap('settingsOpen');await tap('v-kurono');await tap('v-nemoF');await tap('settingsDone');await tap('go');
   await loops(0,0);
   const words=await p.evaluate(()=>audit.words);
@@ -286,8 +287,10 @@ async function soundChecks(){
   await tap('mvHome');await loops(1,20);
   const data=await p.evaluate(()=>[audit.reads,audit.peaks,audit.shots]);
   assert.equal(data[0],0);
-  assert.equal(data[1].length,7);
-  assert(data[1].every(([d,v])=>Number.isFinite(v)&&v>.01&&d>10));
+  const lengths = data[1].slice(0,-1).map(([d])=>+d.toFixed(3)).sort((a,b)=>a-b);
+  assert.deepEqual(lengths,[8.571,12,12.8,12.8,12.8,12.8,14,14,14,16,20]);
+  assert(data[1].every(([d,v])=>Number.isFinite(v)&&v>.01&&d>8));
+  assert(data[1].at(-1)[0]>10);
   assert(data[1].at(-1)[1]<.8);
   assert(data[2]>0);
   // 終了時に残り2文字が同時に砕ける状態から再開。吹き出しは2つ、声は1つ、語尾の後に結果。
@@ -310,7 +313,43 @@ async function soundChecks(){
   assert.deepEqual(p.errors,[]);await p.close();
   console.log('home, voice preview, play, collision voice and text, fast forward, score, mute, movie and no readback OK');
 }
+async function businessAudio() {
+  const p = await page({audio:true}); await ready(p,'2d');
+  const tap = id => p.tap('#'+id);
+  const loops = (n,len) => p.waitForFunction(([n,len]) =>
+    audit.loops.size===n && [...audit.loops.values()].every(v=>Math.abs(v-len)<.001),[n,len]);
+  await p.evaluate(()=>{
+    const auto = {rev:4,cash:1e9,n:5,past:[1,2,3,4,5],sum:10000,lv:0,cyc:80,wear:8,clear:0,at:5.1,
+      gap:25,fast:0,sec:0,met:1,tip:1,card:['s1','s2','b1','g1','g2'],hot:10};
+    localStorage.setItem('pdca-save',JSON.stringify({auto}));
+  });
+  await p.reload(); await ready(p,'2d');
+  await tap('toAuto'); await loops(1,12);
+  await tap('storySound'); await loops(0,0);
+  await tap('storySound'); await loops(1,12);
+  await p.tap('#sb button'); await loops(3,14);
+  await tap('snd'); await loops(0,0);
+  await tap('snd'); await loops(3,14);
+  await tap('av'); await loops(0,0);
+  await p.waitForFunction(()=>window.Ending?.sound && Ending.synced!==null);
+  const info = await p.evaluate(()=>{
+    const blocks = Ending.sound;
+    return [Ending.T.end,blocks.length,blocks.every((x,i)=>x.at===i*6&&x.buf.duration>=10.4),Math.abs(Ending.synced)];
+  });
+  assert.equal(info[1],Math.ceil(info[0]/6));
+  assert(info[2] && info[3]<.31,JSON.stringify(info));
+  await tap('endSound'); await p.waitForFunction(()=>Ending.synced===null);
+  await tap('endSound'); await p.waitForFunction(()=>Ending.synced!==null);
+  await tap('ek'); await loops(1,16);
+  await tap('ev'); await loops(0,0);
+  await p.waitForFunction(()=>Ending.synced!==null);
+  await tap('ek'); await tap('eh'); await loops(1,20);
+  assert(await p.evaluate(()=>Ending.sound===null && Ending.synced===null && audit.reads===0));
+  assert.deepEqual(p.errors,[]); await p.close();
+  console.log('Dialogue, fever, mute, ceremony, replay and audio cleanup OK', info);
+}
 async function checks() {
+  await businessAudio();
   await soundChecks();
   await gestureChecks();
   await qualityChecks();
