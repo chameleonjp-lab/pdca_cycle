@@ -289,6 +289,13 @@ const Snd = (() => {
       const all = list.filter(e => e.at + e.buf.duration > from).map(e => { const s = ac.createBufferSource(); s.buffer = e.buf; s.connect(g); s.start(t + Math.max(0, e.at - from), Math.max(0, from - e.at)); return s; });
       return { at: () => ac.currentTime - t + from, live: () => ac.state === 'running', stop() { g.gain.setTargetAtTime(0, ac.currentTime, .012); all.forEach(s => s.stop(ac.currentTime + .09)); setTimeout(() => g.disconnect(), 200); } };
     },
+    // 動画のプレビューの音を、from 秒目からくり返す
+    loop(buf, from) {
+      if (!on || !ac || !buf) return null;
+      const s = ac.createBufferSource(), g = ac.createGain(), t = ac.currentTime + .05; s.buffer = buf; s.loop = true; from %= buf.duration;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.8, t + .03); s.connect(g); g.connect(master); s.start(t, from);
+      return { at: () => ac.currentTime - t + from, live: () => ac.state === 'running', stop() { g.gain.cancelScheduledValues(0); g.gain.setTargetAtTime(0, ac.currentTime, .012); s.stop(ac.currentTime + .09); setTimeout(() => g.disconnect(), 200); } };
+    },
     toggle() { on = !on; if (on) wake(); else stop(); return on; },
     pause(p) {
       preview++;
@@ -1089,7 +1096,7 @@ function startGame() {
     if (!button || !formats.includes(button.value)) return;
     setQuality('video', button.value);
     $('formats').close();
-    if (filming && !busy && !film && !$('mv').hidden) stand();
+    if (filming && step > 1 && !busy && !film && !$('mv').hidden) stand();
   };
   $('formatList').onkeydown = e => {
     const list = $('formatList');
@@ -1102,14 +1109,14 @@ function startGame() {
     if (auto === Movie.autoQuality()) return;
     auto = Movie.autoQuality();
     syncQuality();
-    if (filming && !busy && !film && !$('mv').hidden && quality.video === 'auto') stand();
+    if (filming && step > 1 && !busy && !film && !$('mv').hidden && quality.video === 'auto') stand();
   });
   $('toShop').onclick = () => { Snd.room('shop'); openId = null; shop(); document.body.classList.add('shop'); $('items').scrollTop = 0; fit(); };
   $('shopHome').onclick = () => { Snd.room('home'); document.body.classList.remove('shop'); fit(); };
   Bank.onpaint(() => { view.paint(); if (document.body.classList.contains('shop')) cash('mn', 'mu', Bank.left()); });
 
   /* ----- 動画をつくる ----- */
-  let step = 1; // 動画の画面の段。1：単語、2：色、3：作る
+  let step = 1; // 動画の画面の段。1：一覧、2：文字、3：色、4：プレビュー
   let filming = false, job = 0, film = null, shape = 'wide', turned = false, saver = null, busy = false;
   const say = t => { $('mt').innerHTML = t ? phrase(t) : ''; };
   const colors = () => ({ own: { word: inks.f, edge: inks.r }, word: inks.f.map(c => c || BASE.f), shade: CH.map((_, i) => Bank.col('s' + i)), side: inks.e, course: Bank.col('course'), rimB: Bank.col('rimB'), rimW: Bank.col('rimW'), edge: inks.r.map(c => c || BASE.r), text });
@@ -1140,14 +1147,14 @@ function startGame() {
   try { const n = +localStorage.getItem('pdca-design'); if (Number.isInteger(n) && n >= 0 && n <= Ideas.LIST.length) design = n; } catch (e) {}
   const running = () => demo && !still && filming && !busy && !film && !document.hidden;
   const kick = () => { if (running() && !demoRaf) demoRaf = requestAnimationFrame(roll); };
-  function rest() { cancelAnimationFrame(demoRaf); demoRaf = 0; if (demo) demo.clear(); demo = null; } // 見本を片づける
+  function rest() { hush4(); cancelAnimationFrame(demoRaf); demoRaf = 0; if (demo) demo.clear(); demo = null; } // 見本を片づける
   function roll(ts) { // 見本を動かす。描くのに時間がかかる端末では、間隔を広げる
     demoRaf = 0; if (!running()) return; demoRaf = requestAnimationFrame(roll); if (ts - demoAt < demoGap - 4) return;
-    demoAt = ts; const t = performance.now(); demo.draw((t - demoFrom) / 1000 % demo.len); demoGap = Math.max(33, Math.min(200, demoGap * .8 + (performance.now() - t) * 2 * .2));
+    demoAt = ts; const t = performance.now(); if (demoSound && demoSound.live()) demoFrom = t - demoSound.at() * 1000; /* 音が鳴っている間は、音の時計に合わせる */ demo.draw((t - demoFrom) / 1000 % demo.len); demoGap = Math.max(33, Math.min(200, demoGap * .8 + (performance.now() - t) * 2 * .2));
   }
-  function look() { // 作る前の見本。基本の動画は完成の1枚、1〜50 は動く絵
-    if (!design) { rest(); return Movie.still($('mcv'), shape, colors(), outputQuality()); }
-    const old = demo; demo = Movie.live($('mcv'), { design, shape, col: colors() }, outputQuality()); if (old) old.clear();
+  function look() { // 作る前の見本。文字と色を選ぶ間だけ、基本の動画は完成の1枚にする
+    if (!design && step < 4) { rest(); return Movie.still($('mcv'), shape, colors(), outputQuality()); }
+    const old = demo; demo = Movie.live($('mcv'), { design, shape, col: colors(), voice: bgm?.voice }, outputQuality()); if (old) old.clear();
     demo.draw(((still ? demoAt : performance.now()) - demoFrom) / 1000 % demo.len); kick();
   }
   function plans() { // 選ぶ欄
@@ -1159,22 +1166,35 @@ function startGame() {
     const e = $('ds'); e.style.fontSize = ''; const c = getComputedStyle(e), room = e.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight) - 4, size = parseFloat(c.fontSize); if (room <= 0) return;
     ruler.font = `${c.fontWeight} ${size}px ${c.fontFamily}`; const w = ruler.measureText(e.options[e.selectedIndex].text).width; if (w > room) e.style.fontSize = Math.max(11, Math.floor(size * room / w * 10) / 10) + 'px';
   }
-  function pausing() { $('dp').hidden = !design || busy || !!film; $('dp').setAttribute('aria-pressed', still); $('dp').setAttribute('aria-label', msg(still ? 'dplay' : 'dstop')); }
-  function freeze(on) { const t = performance.now(); if (on === still) return; if (on) demoAt = t; else demoFrom += t - demoAt; still = on; pausing(); kick(); }
+  function pausing() { $('da').hidden = step < 4 || busy || !!film; $('dp').hidden = step > 1 && !design && step < 4 || busy || !!film; $('dp').setAttribute('aria-pressed', still); $('dp').setAttribute('aria-label', msg(still ? 'dplay' : 'dstop')); }
+  function freeze(on) { const t = performance.now(); if (on === still) return; if (on) demoAt = t; else demoFrom += t - demoAt; still = on; Gallery.freeze(on); pausing(); kick(); if (on) hush4(); else tune4(); }
   function pickPlan(n) {
-    if (film || $('dz').hidden) return; const all = Ideas.LIST.length + 1; design = (n + all) % all; try { localStorage.setItem('pdca-design', design); } catch (e) {}
-    $('ds').value = design; fitName(); begin(); if (!turned) facing(design ? 'tall' : 'wide'); stand();
+    if (film) return; const all = Ideas.LIST.length + 1; design = (n + all) % all; try { localStorage.setItem('pdca-design', design); } catch (e) {}
+    $('ds').value = design; fitName(); hush4(); begin(); if (!turned) facing(design ? 'tall' : 'wide'); if (step > 1) stand();
   }
   // 見本を頭から流す。止めてあるときは止めたまま、文字が読める場面を見せる
-  function begin() { const t = performance.now(); if (still) demoAt = t; demoFrom = still ? t - 600 : t; }
+  function begin() { const t = performance.now(); if (still) demoAt = t; demoFrom = still ? t - (design ? 600 : 7700) : t; }
+  /* プレビューの音。作る動画と同じ音を、絵に合わせてくり返す。1本分だけ持ち、離れるときに手放す */
+  let demoSound = null, bgm = null, mixing = 0;
+  function hush4() { mixing++; if (demoSound) demoSound.stop(); demoSound = null; }
+  async function tune4() {
+    if (step !== 4 || !running() || !Snd.on || !Snd.supported || demoSound) return; const my = ++mixing, n = design, who = Snd.who;
+    try {
+      if (!bgm || bgm.n !== n || bgm.who !== who) {
+        const voice = bgm && bgm.who === who ? bgm.voice : await Snd.cycle(); if (my !== mixing) return;
+        const buf = await Movie.soundtrack({ design: n, OAC: Tune.OAC, voice }); if (my !== mixing) return; bgm = { n, who, voice, buf }; if (!n) look(); // 基本の動画は、声の長さで波の始まりが変わる
+      }
+      if (running()) demoSound = Snd.loop(bgm.buf, (performance.now() - demoFrom) / 1000 % demo.len);
+    } catch (e) { console.warn('preview sound', e); }
+  }
   function facing(v) { shape = v; for (const b of $('shape').children) b.setAttribute('aria-pressed', b.id === 's-' + v); }
   $('ds').onchange = e => pickPlan(+e.target.value); $('ds').addEventListener('pointerdown', () => { $('ds').style.fontSize = ''; }); $('ds').addEventListener('blur', fitName); /* 小さい字の欄を押すと画面が拡大される端末があるので、押している間は元の大きさ */ $('dl').onclick = () => pickPlan(design - 1); $('dr').onclick = () => pickPlan(design + 1); $('dp').onclick = () => freeze(!still);
-  document.addEventListener('visibilitychange', () => { kick(); });
+  document.addEventListener('visibilitychange', () => { kick(); if (document.hidden) hush4(); else tune4(); });
   // 使い終わったら、動画・絵・音を全部手放して軽くする（貯金と買った色は消さない）
   function purge() {
     job++; const v = $('mvd'), c = $('mcv'); v.pause(); v.removeAttribute('src'); v.removeAttribute('poster'); v.load(); v.hidden = true;
     $('gifPreview').hidden = true; $('gifPreview').removeAttribute('src');
-    if (film) URL.revokeObjectURL(film.url); film = null; rest(); c.width = c.height = 0; Snd.tidy(); view.release?.();
+    if (film) URL.revokeObjectURL(film.url); film = null; rest(); bgm = null; c.width = c.height = 0; Snd.tidy(); view.release?.();
   }
   function exportControls(editing) {
     for (const id of ['dz','exportRow','shape','makeActions']) $(id).hidden = !editing;
@@ -1190,7 +1210,7 @@ function startGame() {
   function stand(text) {
     exportControls(true);
     $('mb').style.transform = ''; $('mcv').hidden = false;
-    look(); pausing();
+    look(); pausing(); tune4();
     $('videoHint').textContent = msg('m3', design ? Ideas.LEN : 11);
     const video = enableExport();
     say(text || (video ? '' : msg('m1')));
@@ -1201,7 +1221,7 @@ function startGame() {
     return Promise.race([task,limit]).finally(() => clearTimeout(timeout));
   }
   async function make(gif) {
-    if (busy || !filming || step !== 3 || film) return;
+    if (busy || !filming || step !== 4 || film) return;
     const me = ++job, output = outputQuality();
     let ac, cancelled = false;
     busy = true;
@@ -1212,7 +1232,7 @@ function startGame() {
       tick:p => { if (job === me) $('mb').style.transform = 'scaleX(' + p + ')'; },
       alive:() => job === me && !document.hidden && !cancelled
     };
-    rest(); pausing();
+    rest(); bgm = null; pausing();
     $('mk').disabled = $('mkGif').disabled = true;
     exportControls(false);
     say(msg(gif ? 'gifBusy' : 'm4'));
@@ -1237,8 +1257,10 @@ function startGame() {
       film = {...result, url:URL.createObjectURL(result.blob)};
       preview.src = film.url; preview.hidden = false;
       $('mcv').hidden = true; $('mcv').width = $('mcv').height = 0;
-      exportControls(false); $('sv2').disabled = false;
-      say(gif ? msg('gifReady', (film.blob.size/1e6).toFixed(2)) : msg(film.ext === 'mp4' ? 'm6' : 'm7'));
+      exportControls(false); $('sv2').disabled = false; const shared = sharing(film);
+      $('sv2').innerHTML = msg(shared ? 'share' : gif ? 'gifMake' : 'videoMake');
+      if (shared) say(gif ? msg('gifReady', (film.blob.size/1e6).toFixed(2)) : msg(film.ext === 'mp4' ? 'm6' : 'm7'));
+      else { save(film); say(msg('m14')); } // パソコンでは、できたらそのまま保存する
     } catch (e) {
       console.error(e);
       if (job === me) stand(msg(gif ? 'gifError' : 'm8'));
@@ -1246,25 +1268,32 @@ function startGame() {
       document.removeEventListener('visibilitychange', onHide);
       busy = false; ac?.close().catch(() => {});
       if (filming && !film) {
-        if (job !== me) stand();
-        else { enableExport(); pausing(); kick(); }
+        if (job !== me) { if (step > 1) stand(); }
+        else { enableExport(); pausing(); kick(); tune4(); }
       }
     }
   }
   // 端末の共有画面を開く。ページから直接開けなければ、claude の保存を使う（iPhoneアプリでは、これが共有画面になる）
   let direct = true;
+  const nameOf = f => `pdca-cycle.${f.ext}`;
+  // スマホでは、共有画面から写真に入れられる。開けるのはボタンを押した直後だけなので、できあがってからもう一度押してもらう
+  function sharing(f) {
+    if (window.claude && window.claude.use) return true;
+    try { return matchMedia('(pointer:coarse)').matches && !!navigator.canShare?.({ files: [new File([f.blob], nameOf(f), { type: f.blob.type })] }); } catch (e) { return false; }
+  }
+  function save(f) { const a = document.createElement('a'); a.href = f.url; a.download = nameOf(f); a.click(); }
   async function send(f, name) {
-    if (direct && navigator.share && navigator.canShare) {
+    if (direct && navigator.share && sharing(f)) {
       const file = new File([f.blob], name, { type: f.blob.type });
       let can = false; try { can = navigator.canShare({ files: [file] }); } catch (e) {}
       if (can) try { await navigator.share({ files: [file] }); return; } catch (e) { if (e && e.name === 'AbortError') throw { code: 'declined' }; direct = false; }
     }
     if (window.claude && window.claude.use) { if (!saver) throw { code: 'unavailable' }; await saver.save({ filename: name, data: f.blob }); }
-    else { const a = document.createElement('a'); a.href = f.url; a.download = name; a.click(); }
+    else save(f);
   }
   async function keep() {
     if (!film) return; const f = film; $('sv2').disabled = true; let m;
-    try { await send(f, `pdca-cycle.${f.ext}`); m = msg('m9'); }
+    try { const s = sharing(f); await send(f, nameOf(f)); m = msg(s ? 'm9' : 'm14'); }
     catch (e) {
       const c = e && e.code;
       m = msg(c === 'declined' ? (f.ext === 'gif' ? 'gifCancel' : 'm10') : c === 'rate_limited' ? 'm11' : c === 'host_unavailable' ? 'm12' : 'm13');
@@ -1278,7 +1307,7 @@ function startGame() {
   async function learn() {
     const l = Lang.now, a = await Lang.means(); if (l !== Lang.now || !a || !window.PDCA_WORDS) return;
     means = {}; let i = 0; for (const c of CH) for (const g of PDCA_WORDS[c]) for (const x of g[1]) means[x[0]] = a[i++]; means.l = l;
-    if (filming && step === 1) choose4();
+    if (filming && step === 2) choose4();
   }
   const mean = ([w, m]) => Lang.ja ? m : means && means.l === Lang.now && means[w] || '';
   function choose4() {
@@ -1292,11 +1321,18 @@ function startGame() {
     CH.forEach((_, i) => { const e = $('w-' + i); if (typeof kept[i] === 'string') e.value = kept[i]; if (e.selectedIndex < 0) e.selectedIndex = 0; text[i] = big(e.value); });
   }
   $('wl').onchange = () => { CH.forEach((_, i) => { text[i] = big($('w-' + i).value); }); try { localStorage.setItem('pdca-words', JSON.stringify(CH.map((_, i) => $('w-' + i).value))); } catch (e) {} stand(); };
-  const go = n => { step = n; $('mv').dataset.step = n; $('mvBack').textContent = msg(n === 2 ? 'pickw' : 'pickc'); if (n === 2) { tset(); $('tp').scrollTop = 0; } };
-  $('nx').onclick = () => go(2); $('nx2').onclick = () => go(3);
-  $('mvBack').onclick = () => { if (step === 3) { purge(); stand(); } go(step - 1); };
-  $('toMovie').onclick = () => { filming = true; begin(); if (!turned) facing(design ? 'tall' : 'wide'); Snd.tidy(); plans(); choose4(); learn(); go(1); $('mv').hidden = false; fitName(); stand(); document.fonts?.load(`400 90px "Dela Gothic One"`, 'PlanDoCheckActionPDCA').then(() => { if (filming && !busy && !film) stand(); }, () => {}); };
-  $('mvHome').onclick = () => { purge(); filming = false; $('mv').hidden = true; Snd.room('home'); };
+  // 段を移る。一覧では見本の絵を、ほかの段では一覧の絵を手放す
+  function go(n, back) {
+    purge(); step = n; $('mv').dataset.step = n; $('mvTitle').textContent = msg(['mv1', 'pickw', 'pickc', 'mv4'][n - 1]); $('mvAt').textContent = n + '/4';
+    if (n === 1) { pausing(); Gallery.open({ col: colors(), now: design, name: i => msg('d' + i), head: i => msg('g' + (i + 1)), jump: back, pick: i => { pickPlan(i); go(2); } }); }
+    else { Gallery.close(); if (n === 2) choose4(); if (n === 3) { tset(); $('tp').scrollTop = 0; } begin(); stand(); fitName(); if (n === 3) tshow(); }
+    $('mvTitle').focus({ preventScroll: true });
+  }
+  $('nx').onclick = () => go(3); $('nx2').onclick = () => go(4);
+  $('mvBack').onclick = () => go(step - 1, true);
+  $('da').addEventListener('click', () => { if (Snd.on) { Snd.wake(); tune4(); } else hush4(); });
+  $('toMovie').onclick = () => { filming = true; if (!turned) facing(design ? 'tall' : 'wide'); Snd.tidy(); plans(); choose4(); learn(); $('mv').hidden = false; go(1); document.fonts?.load(`400 90px "Dela Gothic One"`, 'PlanDoCheckActionPDCA').then(() => { if (filming && step > 1 && !busy && !film) stand(); }, () => {}); };
+  $('mvHome').onclick = () => { purge(); Gallery.close(); filming = false; $('mv').hidden = true; Snd.room('home'); };
   $('shape').onclick = e => { const b = e.target.closest('button'); if (!b) return; turned = true; facing(b.id.slice(2)); stand(); };
   $('mk').onclick = () => make(false);
   $('mkGif').onclick = () => make(true);

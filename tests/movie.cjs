@@ -64,47 +64,59 @@ async function colors() {
   assert.deepEqual(bad, []); await end(p); console.log('colors: every style reacts to face, side and edge; same colors stay distinct OK');
 }
 
-// 選ぶ欄：矢印、止める、色、開き直したとき、前の版の色、15言語
+// 一覧→文字→色→プレビュー：見本、止める、色、音、矢印、開き直したとき、前の版の色、15言語
 async function picker() {
   const p = await open({ store: { 'pdca-movie': JSON.stringify({ f: ['#080808', '#d7263d', '#080808', '#080808'], e: ['', '', '', ''], r: ['#ffffff', '#ffffff', '#ffffff', '#ffffff'] }) } });
-  const dims = () => p.evaluate(() => mcv.width / mcv.height), shot = () => p.evaluate(() => mcv.toDataURL());
-  await p.click('#toMovie'); assert.equal(await p.locator('#ds option').count(), 51); assert.equal(await p.locator('#ds optgroup').count(), 5); assert.equal(await p.inputValue('#ds'), '0');
-  assert(await p.isHidden('#dp')); const still = await shot(); await p.waitForTimeout(250); assert.equal(await shot(), still); assert(await dims() > 1);
-  await p.click('#dl'); assert.equal(await p.inputValue('#ds'), '50'); assert(await dims() < 1);
-  await p.click('#dr'); assert.equal(await p.inputValue('#ds'), '0'); assert(await dims() > 1);
-  await p.click('#dr'); assert.equal(await p.inputValue('#ds'), '1');
-  let a = await shot(); await p.waitForTimeout(400); assert.notEqual(await shot(), a);
-  await p.click('#dp'); a = await shot(); await p.waitForTimeout(300); assert.equal(await shot(), a); assert.equal(await p.getAttribute('#dp', 'aria-pressed'), 'true');
-  await p.click('#dr'); assert.equal(await p.getAttribute('#dp', 'aria-pressed'), 'true'); const b = await shot(); assert.notEqual(b, a); await p.waitForTimeout(300); assert.equal(await shot(), b); await p.click('#dl'); // 止めたまま別の構成を見られる
-  await p.click('#nx');
+  const dims = () => p.evaluate(() => mcv.width / mcv.height), shot = () => p.evaluate(() => mcv.toDataURL()), at = () => p.getAttribute('#mv', 'data-step');
+  const tile = n => p.evaluate(n => document.querySelector(`#mvl [data-n="${n}"] canvas`).toDataURL(), n), sizes = () => p.evaluate(() => [...document.querySelectorAll('#mvl canvas')].filter(c => c.width).length);
+  await p.click('#toMovie'); assert.equal(await at(), '1'); assert(await p.isHidden('#mvBack')); assert.equal(await p.locator('#mvl button').count(), 51); assert.equal(await p.locator('#mvl h3').count(), 5);
+  assert.equal(await p.locator('#mvl [aria-current]').getAttribute('data-n'), '0');
+  let a = await tile(1); await p.waitForFunction(a => document.querySelector('#mvl [data-n="1"] canvas').toDataURL() !== a, a); // 一覧の見本は動いている
+  await p.click('#dp'); a = await tile(1); await p.waitForTimeout(300); assert.equal(await tile(1), a); await p.click('#dp');
+  await p.evaluate(() => mvl.scrollTop = mvl.scrollHeight); await p.waitForFunction(() => document.querySelector('#mvl [data-n="50"] canvas').width && !document.querySelector('#mvl [data-n="1"] canvas').width); assert(await sizes() < 20); // 見えない見本は手放す
+  await p.click('#mvl [data-n="50"]'); assert.equal(await at(), '2'); assert.equal(await sizes(), 0); assert(await dims() < 1); assert(await p.isHidden('#dz') && await p.isHidden('#exportRow') && await p.isHidden('#da'));
+  await p.click('#mvBack'); assert.equal(await p.locator('#mvl [aria-current]').getAttribute('data-n'), '50'); assert(await p.evaluate(() => mvl.scrollTop > 0 && mcv.width === 0)); // 選んだところへ戻る
+  await p.click('#mvl [data-n="0"]'); assert(await dims() > 1); assert(await p.isHidden('#dp')); a = await shot(); await p.waitForTimeout(250); assert.equal(await shot(), a); // 基本の動画は、文字と色を選ぶ間だけ完成の1枚
+  await p.click('#mvBack'); await p.click('#mvl [data-n="1"]'); a = await shot(); await p.waitForTimeout(400); assert.notEqual(await shot(), a);
+  a = await shot(); await p.click('#dp'); await p.selectOption('#w-0', { index: 3 }); const word = await p.inputValue('#w-0'); await p.click('#nx'); assert.equal(await at(), '3');
+  await p.click('#dp');
   const dot = k => p.evaluate(k => getComputedStyle(document.querySelector(`#tk [data-k=${k}] i`)).backgroundColor, k);
   await p.click('#tw [data-w="0"]'); assert.equal(await dot('f'), 'rgb(255, 74, 61)'); // 選んでいない文字は、案の色を示す
   await p.click('#tw [data-w="1"]'); assert.equal(await dot('f'), 'rgb(215, 38, 61)'); // 前の版で選んだ色は残る
   for (const k of ['f', 'e', 'r']) { await p.click(`#tk [data-k=${k}]`); await p.click('#tw [data-w="-1"]'); a = await shot(); await p.click('#tc [data-c="#a24be0"]'); await p.waitForFunction(a => mcv.toDataURL() !== a, a); }
   await p.click('#tc .rs'); assert.equal(await dot('r'), 'rgb(13, 13, 18)');
-  await p.click('#nx2'); assert.match(await p.textContent('#videoHint'), /約8秒/);
-  await p.click('#s-wide'); assert(await dims() > 1); await p.selectOption('#ds', '7'); assert(await dims() > 1); // 自分で向きを選んだあとは、勝手に変えない
-  await p.reload(); await p.locator('#boot').waitFor({ state: 'detached' }); await p.click('#toMovie'); assert.equal(await p.inputValue('#ds'), '7'); assert(await dims() < 1);
-  await p.selectOption('#ds', '0'); await p.click('#nx'); await p.click('#nx2'); assert.match(await p.textContent('#videoHint'), /約11秒/); await p.click('#mvHome');
-  const missing = await p.evaluate(() => { const need = ['design', 'dprev', 'dnext', 'dstop', 'dplay', 'm3', 'videoMake', 'gifMake', 'gifHint', ...Array.from({ length: 51 }, (_, i) => 'd' + i), 'g1', 'g2', 'g3', 'g4', 'g5']; return Object.entries(LANGS).flatMap(([l, t]) => need.filter(k => !t[k] || l !== 'ja' && /[ぁ-んァ-ヶ]/.test(t[k])).map(k => l + ':' + k)); });
-  assert.deepEqual(missing, []); await end(p); console.log('picker: arrows, pause, colors, older saved colors, orientation, reload and 15 languages OK');
+  await p.click('#nx2'); assert.equal(await at(), '4'); assert.match(await p.textContent('#videoHint'), /約8秒/); assert.equal(await p.inputValue('#w-0'), word);
+  assert.equal(await p.locator('#ds option').count(), 51); assert.equal(await p.locator('#ds optgroup').count(), 5); assert.equal(await p.inputValue('#ds'), '1');
+  a = await shot(); await p.waitForTimeout(400); assert.notEqual(await shot(), a); await p.click('#dp'); a = await shot(); await p.waitForTimeout(300); assert.equal(await shot(), a); assert.equal(await p.getAttribute('#dp', 'aria-pressed'), 'true');
+  await p.click('#dr'); assert.equal(await p.inputValue('#ds'), '2'); const b = await shot(); assert.notEqual(b, a); await p.waitForTimeout(300); assert.equal(await shot(), b); // 止めたまま別の構成を見られる
+  await p.click('#dl'); await p.click('#dl'); assert.equal(await p.inputValue('#ds'), '0'); assert(await dims() > 1); assert.match(await p.textContent('#videoHint'), /約11秒/); await p.click('#dl'); assert.equal(await p.inputValue('#ds'), '50'); assert(await dims() < 1);
+  await p.click('#dr'); await p.click('#dp'); a = await shot(); await p.waitForFunction(a => mcv.toDataURL() !== a, a); // 基本の動画も、プレビューでは動く
+  await p.click('#s-tall'); await p.click('#s-wide'); assert(await dims() > 1); await p.selectOption('#ds', '7'); assert(await dims() > 1); // 自分で向きを選んだあとは、勝手に変えない
+  await p.click('#mvHome'); assert.equal(await p.evaluate(() => mcv.width), 0);
+  await p.reload(); await p.locator('#boot').waitFor({ state: 'detached' }); await p.click('#toMovie'); assert.equal(await p.locator('#mvl [aria-current]').getAttribute('data-n'), '7'); await p.click('#mvHome'); assert.equal(await p.locator('#mvl button').count(), 0);
+  assert.equal(await p.evaluate(() => reads), 0);
+  const missing = await p.evaluate(() => { const need = ['design', 'dprev', 'dnext', 'dstop', 'dplay', 'm3', 'videoMake', 'gifMake', 'gifHint', 'mv1', 'mv4', 'back', 'restyle', 'pickw', 'pickc', 'm14', ...Array.from({ length: 51 }, (_, i) => 'd' + i), 'g1', 'g2', 'g3', 'g4', 'g5']; return Object.entries(LANGS).flatMap(([l, t]) => need.filter(k => !t[k] || l !== 'ja' && /[ぁ-んァ-ヶ]/.test(t[k])).map(k => l + ':' + k)); });
+  assert.deepEqual(missing, []); await end(p); console.log('flow: gallery, words, colors, preview, pause, older saved colors, orientation, reload and 15 languages OK');
 }
 
 // 実際に作る：録画（縦・横）と Gif、途中でやめる、作り直す
 async function make(design, shape, output) {
-  const p = await open(); await p.click('#toMovie'); await p.selectOption('#ds', String(design)); await p.click('#nx'); await p.click('#nx2'); await p.click('#s-' + shape);
+  const p = await open(); await p.click('#toMovie'); await p.click(`#mvl [data-n="${design}"]`); await p.click('#nx'); await p.click('#nx2'); await p.click('#s-' + shape);
   const quality = output === 'gif' ? '480' : output;
   const action = output === 'gif' ? '#mkGif' : '#mk';
   await p.click('#exportQuality'); await p.click(`#formatList button[value="${quality}"]`);
   assert.equal(await p.inputValue('#ds'),String(design));
-  if (output === 'gif') { await p.click(action); await p.click('#mvBack'); await p.click('#nx2'); await p.selectOption('#ds', '3'); assert.equal(await p.evaluate(() => localStorage.getItem('pdca-design')), '3'); await p.selectOption('#ds', String(design)); await p.waitForFunction(() => !mk.disabled); assert(await p.isVisible('#dz')); const a = await p.evaluate(() => mcv.toDataURL()); await p.waitForFunction(a => mcv.toDataURL() !== a, a); }
+  if (output === 'gif') { // 作っている途中で一覧まで戻り、別の構成を選べる
+    await p.click(action); await p.evaluate(() => { for (let i = 0; i < 3; i++) mvBack.click(); mvl.querySelector('[data-n="9"]').click(); }); assert.equal(await p.inputValue('#ds'), '9'); await p.waitForFunction(() => !mkGif.disabled); await p.click('#nx'); await p.click('#nx2'); await p.selectOption('#ds', '3'); assert.equal(await p.evaluate(() => localStorage.getItem('pdca-design')), '3'); await p.selectOption('#ds', String(design)); await p.waitForFunction(() => !mk.disabled); assert(await p.isVisible('#dz')); const a = await p.evaluate(() => mcv.toDataURL()); await p.waitForFunction(a => mcv.toDataURL() !== a, a); }
   if (output === '360') { // 録画の途中で画面を離れたら、理由を伝えて見本に戻る
     const hide = v => p.evaluate(v => { Object.defineProperty(document, 'hidden', { value: v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, v);
     await p.click('#mk'); await p.waitForTimeout(900); await hide(true); await p.waitForFunction(() => !mk.disabled); await hide(false);
     assert.match(await p.textContent('#mt'), /画面を離れた/); const a = await p.evaluate(() => mcv.toDataURL()); await p.waitForFunction(a => mcv.toDataURL() !== a, a);
   }
-  await p.click(action); assert(await p.isHidden('#dz')); assert(await p.isHidden('#dp'));
-  await p.locator('#after').waitFor();
+  // パソコンでは、できあがるとそのまま保存される
+  const saved = p.waitForEvent('download', { timeout: 60000 });
+  await p.click(action); assert(await p.isHidden('#dz')); assert(await p.isHidden('#dp') && await p.isHidden('#da'));
+  await p.locator('#after').waitFor(); const file = await saved; assert.match(file.suggestedFilename(), output === 'gif' ? /^pdca-cycle\.gif$/ : /^pdca-cycle\.(mp4|webm)$/); assert.match(await p.textContent('#mt'), /ダウンロードしました/); assert(fs.statSync(await file.path()).size > 10000);
   if (output === 'gif') assert.deepEqual(await p.evaluate(() => gifPreview.decode().then(() => [gifPreview.naturalWidth, gifPreview.naturalHeight])), shape === 'tall' ? [144, 256] : [256, 144]);
   else {
     await p.waitForFunction(() => mvd.readyState > 0);
