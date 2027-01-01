@@ -36,12 +36,18 @@ async function inspect(lang) {
       $('money').getBoundingClientRect().top < document.querySelector('#shop h2').getBoundingClientRect().bottom - 1) fail('shop title covers savings');
   click('shopHome');
   click('toMovie');
-  for (const step of [1,2,3]) {
-    fits('#mv,#mv h2,#exportRow,#pk,#tp,#mc'); reachable('#exportQuality,#mvHome');
+  for (const step of [1,2,3,4]) {
+    fits('#mv,#mv h2,#mvl,#mvl button,#dz,#exportRow,#pk,#tp,#mc,#makeActions button'); reachable('#mvHome,#dp');
+    if (step === 1) {
+      if ($('mvl').scrollHeight < $('mvl').clientHeight * 2) fail('gallery rows collapsed');
+      reachable('#mvl [data-n="0"]'); $('mvl').scrollTop = $('mvl').scrollHeight; reachable('#mvl [data-n="50"]');
+      document.querySelector('#mvl [data-n="50"]').click(); continue;
+    }
+    reachable('#mvBack');
     if ($('box').clientHeight < 30) fail('preview missing at step ' + step);
-    if (step === 1) { reachable('#ds'); click('nx'); }
-    else if (step === 2) { reachable('#nx2'); click('nx2'); }
-    else { $('mc').scrollTop = $('mc').scrollHeight; reachable('#mk,#mkGif'); }
+    if (step === 2) { reachable('#nx'); click('nx'); }
+    else if (step === 3) { reachable('#nx2'); click('nx2'); }
+    else { reachable('#ds,#dl,#dr,#exportQuality,#da'); $('mc').scrollTop = $('mc').scrollHeight; reachable('#mk,#mkGif'); }
   }
   click('mvHome');
   click('go');

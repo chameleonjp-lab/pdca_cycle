@@ -138,26 +138,25 @@ async function qualityChecks() {
   await p.click('#settingsDone');
   await p.reload(); await ready(p,'2d');
   assert.deepEqual(await settings(),['high','1080','1080']);
-  await p.click('#toMovie');
-  assert.deepEqual(await dims(),[1920,1080]);
-  await choose(p,'#exportQuality','480');
-  assert.deepEqual(await dims(),[854,480]);
+  await p.click('#toMovie');assert(await p.isHidden('#exportQuality'));await p.click('#mvl [data-n="0"]');
+  assert.deepEqual(await dims(),[1920,1080]);assert(await p.isHidden('#exportQuality'));
   await p.selectOption('#w-0',{index:1});
-  await p.click('#nx');
-  await choose(p,'#exportQuality','360');
-  assert.deepEqual(await dims(),[640,360]);
-  await p.click('#mvBack');
+  await p.click('#nx');await p.click('#mvBack');
   assert.equal(await p.evaluate(()=>document.getElementById('w-0').selectedIndex),1);
   await p.click('#nx');await p.click('#nx2');
+  assert.deepEqual(await dims(),[854,480]); // 動く見本は480pまで
+  await choose(p,'#exportQuality','360');
+  assert.deepEqual(await dims(),[640,360]);
   assert.equal(await p.textContent('#exportQuality'),'360p');
-  for(const name of ['動画を作成','GIFを作成'])
+  for(const name of ['動画をダウンロード','GIFをダウンロード'])
     assert(await p.getByRole('button',{name,exact:true}).isVisible());
   for (const [value,w,h] of [['240',426,240],['360',640,360],
       ['480',854,480],['720',1280,720],['1080',1920,1080],['auto',640,360]]) {
     await choose(p,'#exportQuality',value);
     assert.deepEqual(await settings(),['high',value,value]);
-    await p.click('#s-wide');assert.deepEqual(await dims(),[w,h]);
-    await p.click('#s-tall');assert.deepEqual(await dims(),[h,w]);
+    const a=Math.min(w,854),b=Math.min(h,480); // 動く見本は480pまで
+    await p.click('#s-wide');assert.deepEqual(await dims(),[a,b]);
+    await p.click('#s-tall');assert.deepEqual(await dims(),[b,a]);
   }
   await p.setViewportSize({width:568,height:320});
   await p.waitForFunction(()=>mcv.width===240&&mcv.height===426);
@@ -208,7 +207,7 @@ async function gestureChecks() {
   await p.waitForFunction(()=>items.scrollTop>0);
   await p.evaluate(()=>new Promise(ok=>{let y=-1,n=0;const f=()=>{n=items.scrollTop===y?n+1:0;y=items.scrollTop;n>12?ok():requestAnimationFrame(f)};f()})); // 流れている間のタッチは、止めるだけでボタンにならない
   await p.tap('#shopHome');
-  await p.tap('#toMovie');await p.tap('#nx');
+  await p.tap('#toMovie');await p.tap('#mvl [data-n="0"]');await p.tap('#nx');
   const slider=p.locator('#t-0');
   await slider.scrollIntoViewIfNeeded();
   const r=await slider.boundingBox(),y=r.y+r.height/2;
@@ -276,7 +275,9 @@ async function soundChecks(){
   await tap('resultSound');await loops(1,16);
   await tap('toHome');await loops(1,20);
   await tap('toMovie');await loops(0,0);
-  await tap('nx');await tap('nx2');await choose(p,'#exportQuality','240');
+  await p.tap('#mvl [data-n="0"]');await tap('nx');await loops(0,0);
+  await tap('nx2');await p.waitForFunction(()=>audit.loops.size===1); // プレビューの音
+  await tap('da');await loops(0,0);await tap('da');await p.waitForFunction(()=>audit.loops.size===1);await choose(p,'#exportQuality','240');
   await tap('mk');
   assert(await p.isHidden('#exportQuality') && await p.isHidden('#mkGif'));
   await p.waitForFunction(()=>!mvd.hidden&&mvd.readyState>0);
@@ -287,11 +288,10 @@ async function soundChecks(){
   await tap('mvHome');await loops(1,20);
   const data=await p.evaluate(()=>[audit.reads,audit.peaks,audit.shots]);
   assert.equal(data[0],0);
-  const lengths = data[1].slice(0,-1).map(([d])=>+d.toFixed(3)).sort((a,b)=>a-b);
+  const lengths = data[1].slice(0,11).map(([d])=>+d.toFixed(3)).sort((a,b)=>a-b);
   assert.deepEqual(lengths,[8.571,12,12.8,12.8,12.8,12.8,14,14,14,16,20]);
   assert(data[1].every(([d,v])=>Number.isFinite(v)&&v>.01&&d>8));
-  assert(data[1].at(-1)[0]>10);
-  assert(data[1].at(-1)[1]<.8);
+  assert(data[1].length>12 && data[1].slice(11).every(([d,v])=>d>10 && v<.8)); // プレビューと、作った動画の音
   assert(data[2]>0);
   // 終了時に残り2文字が同時に砕ける状態から再開。吹き出しは2つ、声は1つ、語尾の後に結果。
   const run=await p.evaluate(()=>{
@@ -358,7 +358,7 @@ async function checks() {
   assert(await p.locator('#go').isHidden());
   assert(await p.evaluate(()=>bar.value<100));
   await p.click('#reload');await ready(p,'2d');
-  await p.click('#toMovie'); await p.click('#nx'); await p.click('#nx2');
+  await p.click('#toMovie'); await p.click('#mvl [data-n="0"]'); await p.click('#nx'); await p.click('#nx2');
   assert(await p.isDisabled('#mk'));assert.deepEqual(p.errors,[]);
   // 音声と動画録画が使えなくても、Gifだけは完成し、正しいファイルを共有できる。
   await choose(p,'#exportQuality','480');

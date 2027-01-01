@@ -159,21 +159,36 @@ body.shop #top,body.shop #menu,body:not(.shop) #shop{display:none}
 .pal input::-moz-range-thumb{width:24px;height:24px;border-radius:50%;background:#fff;border:3px solid #0b0b0b}
 .pal .rs{margin-top:4px;width:100%}
 #mv{position:fixed;inset:0;background:var(--k);z-index:6;padding:0 16px 16px;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto auto}
+#mv[data-step='1']{grid-template:auto minmax(0,1fr)/minmax(0,1fr);padding-bottom:0}
+#mv[data-step='1'] #box,#mv:not([data-step='1']) #mvl,#mv:not([data-step='4']) #exportRow{display:none}
+#mvBack{display:grid;place-items:center;width:44px;padding:0}#mvBack svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+#mvTitle:focus{outline:none}#mvAt{color:var(--g);font-weight:700;font-variant-numeric:tabular-nums}
+/* 動画一覧。基本の動画だけ横長の大きな見本、ほかは縦長 */
+#mvl{grid-area:2/1;min-height:0;grid-auto-rows:max-content;margin:0 -16px;padding:4px 16px 76px;display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:16px 12px;align-content:start;overflow:auto;touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+#mvl h3{grid-column:1/-1;margin:14px 0 -4px;font:400 18px/1.3 var(--big);overflow-wrap:anywhere}
+#mvl button{display:block;align-self:start;height:auto;min-height:0;padding:0;border:0;border-radius:8px;background:none;text-align:left;white-space:normal;touch-action:pan-y}
+#mvl canvas{display:block;width:100%;height:auto;aspect-ratio:9/16;border-radius:8px;background:#222;touch-action:pan-y}
+#mvl [data-n='0']{grid-column:1/-1;max-width:520px}#mvl [data-n='0'] canvas{aspect-ratio:16/9}
+#mvl span{display:block;padding:8px 2px 4px;font:700 15px/1.35 var(--txt);overflow-wrap:anywhere}
+#mvl b{display:inline-block;min-width:1.7em;margin-right:7px;padding:0 4px;text-align:center;background:var(--w);color:var(--k);border-radius:4px}
+#mvl [aria-current] canvas{outline:4px solid var(--w);outline-offset:-4px}#mvl [aria-current] span::after{content:"✓";margin-left:6px}
 #mv[hidden]{display:none}
-#box{position:relative;min-height:0}
+#box{grid-area:2/1;position:relative;min-height:0}
 #box canvas,#box video,#gifPreview{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 #box [hidden]{display:none}
 #mc,#pk{max-width:560px;width:100%;margin:auto}
-#dz{display:grid;grid-template-columns:48px minmax(0,1fr) 48px;gap:6px;max-width:560px;width:100%;margin:10px auto 0}
-#dz[hidden],#mv[data-step='2'] #dz,#dp[hidden]{display:none}
+#dz{display:grid;grid-template-columns:48px minmax(0,1fr) 48px;gap:4px 6px;max-width:560px;width:100%;margin:10px auto 0}
+#dz[hidden],#mv:not([data-step='4']) #dz,#play [hidden]{display:none}
+#dn{grid-column:1/-1;font-size:14px;font-weight:700;line-height:1.3}
 #dz button{padding:0;min-height:46px;font-size:26px;line-height:1}
 #dz select{padding:0 32px 0 10px;background-position:right 17px center,right 10px center}
-#dp{position:absolute;right:0;bottom:0;width:44px;min-height:44px;padding:0;background:#0b0b0bcc}
+#play{grid-area:2/1;align-self:end;justify-self:end;display:flex;flex-direction:column;gap:6px;z-index:1}#mv[data-step='1'] #play{margin-bottom:16px}
+#play button{width:44px;min-height:44px;padding:0;background:#0b0b0bcc;color:var(--w)}
 #dp i{display:block;width:14px;height:16px;margin:auto;border:solid var(--w);border-width:0 5px;box-sizing:border-box}
 #dp[aria-pressed=true] i{width:0;height:0;border:solid transparent;border-width:9px 0 9px 15px;border-left-color:var(--w)}
 #exportRow{width:100%;max-width:560px;margin-inline:auto}
 #exportRow[hidden],#mt:empty{display:none}
-#mv:not([data-step='1']) #pk,#mv:not([data-step='2']) #tint,#mv:not([data-step='3']) #mc,#mv[data-step='1'] #mvBack{display:none}
+#mv:not([data-step='2']) #pk,#mv:not([data-step='3']) #tint,#mv:not([data-step='4']) #mc,#mv[data-step='1'] #mvBack{display:none}
 #tint{max-width:560px;width:100%;margin:auto;min-height:0;max-height:62vh;display:grid;grid-template-rows:minmax(0,1fr) auto}
 #tp{overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain;padding:8px 4px 4px;margin:0 -4px}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;margin-bottom:6px}
@@ -204,6 +219,7 @@ body.shop #top,body.shop #menu,body:not(.shop) #shop{display:none}
 #shape button::before{content:"";flex:none;width:17px;height:10px;border:1.5px solid currentColor;border-radius:2px}
 #shape #s-tall::before{width:10px;height:17px}
 #makeActions button{display:grid;align-content:center;justify-items:center;gap:4px;min-height:72px;padding:10px 6px;font:400 clamp(16px,4.6vw,20px)/1.25 var(--big);white-space:normal;overflow-wrap:anywhere}
+#makeActions span,#sv2{word-break:keep-all}
 #makeActions small{font:700 13px/1.3 var(--txt);color:#464646}
 #makeActions button,#sv2{background:var(--w);color:var(--k)}
 #makeActions button:disabled{background:var(--l);color:var(--g);border-color:var(--l)}
@@ -217,10 +233,11 @@ body.shop #top,body.shop #menu,body:not(.shop) #shop{display:none}
 body.shop{grid-template:minmax(0,1fr)/1fr 1fr}body.shop #stage{grid-area:1/1;height:auto;align-self:stretch}#shop{grid-area:1/2;max-height:100%}
 }
 @media(max-height:560px) and (min-width:500px){
-#mv{grid-template:auto minmax(0,1fr) auto auto/minmax(0,1.4fr) minmax(0,1fr);column-gap:20px}
+#mv:not([data-step='1']){grid-template:auto minmax(0,1fr) auto auto/minmax(0,1.4fr) minmax(0,1fr);column-gap:20px}#mvl [data-n='0']{max-width:280px}
 #box{grid-area:2/1}
 #dz{grid-area:3/1;margin-top:6px}
 #exportRow{grid-area:4/1}
+#mv[data-step='4']{grid-template-rows:auto auto auto minmax(0,1fr)}#mv[data-step='4'] #box,#mv[data-step='4'] #play{grid-row:2/-1}#mv[data-step='4'] #dz{grid-area:2/2;margin-top:0}#mv[data-step='4'] #exportRow{grid-area:3/2;margin-top:6px}#mv[data-step='4'] #mc{grid-area:4/2;margin-top:0;max-height:100%;overflow:auto}#mv[data-step='4'] #mc .row{margin-top:6px}#mv[data-step='4'] #mc .row[hidden]{display:none}
 #mc,#pk,#tint{grid-area:2/2/5/3}
 #makeActions button{font-size:16px;padding:8px 4px}
 #makeActions small{font-size:12px}
@@ -491,3 +508,4 @@ body.home:not(.shop) #stage{width:100%;max-width:440px;height:clamp(110px,24vh,2
 /* スキップの合図：白と黒がゆっくり入れ替わる（1秒に1回より遅い）。「動きを減らす」設定でも、位置は動かないので出す */
 #sk.call{animation:call 1.2s ease-in-out infinite}
 @keyframes call{0%,12%,100%{background:var(--k);color:var(--w);box-shadow:none}45%,67%{background:var(--w);color:var(--k);box-shadow:0 0 0 4px #fff6}}
+@media(min-width:760px) and (min-height:561px){#mvl{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}}

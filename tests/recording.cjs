@@ -6,7 +6,7 @@ const {chromium} = require('playwright');
 const root = path.resolve(__dirname, '..'), origin = 'http://localhost/pdca_cycle/';
 
 async function check(browser) {
-  const p = await browser.newPage({viewport:{width:390,height:844}, locale:'ja-JP'});
+  const p = await browser.newPage({viewport:{width:390,height:844}, locale:'ja-JP', hasTouch:true, isMobile:true});
   const errors = [];
   p.on('pageerror', e => errors.push(e.message));
   await p.route('**/*', route => {
@@ -20,7 +20,7 @@ async function check(browser) {
   await p.locator('#boot').waitFor({state:'detached'});
   await p.click('#homeSound'); await p.click('#homeSound');
   assert.equal(await p.getAttribute('#homeSound','aria-pressed'),'false');
-  await p.click('#toMovie'); await p.selectOption('#ds','8');
+  await p.click('#toMovie'); await p.click('#mvl [data-n="8"]');
   await p.click('#nx'); await p.click('#nx2');
   await p.click('#exportQuality'); await p.click('#formatList button[value="480"]');
 

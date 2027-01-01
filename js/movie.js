@@ -254,7 +254,7 @@ window.Movie = (() => {
 
   /* 1本分の絵。design が 0 なら基本の動画、1〜50 は js/ideas.js〜ideas5.js の構成。
      { W, H, len, draw(x, t), clear } を返す。draw は canvas の大きさに合わせて描く */
-  function scene({ design = 0, shape, col, wave = 0 }, density = 1, lite = false) {
+  function scene({ design = 0, shape, col, wave = waveStart() }, density = 1, lite = false) {
     if (!design) {
       const k = prepare(shape, col, lite, density); k.wave = wave;
       return { len: wave + WAVE + BEAT * 3 + TAIL + REST, draw: (x, t) => draw(x, k, t), clear: () => clear(k) };
@@ -417,7 +417,7 @@ window.Movie = (() => {
   }
   // 動く見本。画面に見せるだけなので、480p より細かくしない
   function live(cv, o, quality) {
-    const s = scene(o, 1, true), q = Number(quality) || 240;
+    const s = scene({ ...o, wave: waveStart(o.voice) }, 1, true), q = Number(quality) || 240;
     const x = setOutput(cv, o.shape, outputs[Math.min(q, 480)] || outputs[480]);
     return { len: s.len, colors: s.colors, draw: t => s.draw(x, t), clear: s.clear };
   }
